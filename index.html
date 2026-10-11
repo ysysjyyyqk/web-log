@@ -1,0 +1,1045 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#111316" />
+    <meta name="description" content="本地优先的 ESP32 串口日志工作台。连接、筛选、分析和导出设备日志。" />
+    <title>ESP Log · 串口日志工作台</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2040%2040%22%3E%3Crect%20width%3D%2240%22%20height%3D%2240%22%20rx%3D%2210%22%20fill%3D%22%23111316%22%2F%3E%3Cpath%20d%3D%22m10%2013%207%207-7%207m12%200h8%22%20fill%3D%22none%22%20stroke%3D%22%23c6f183%22%20stroke-width%3D%223%22%2F%3E%3C%2Fsvg%3E%0A" />
+    
+    <style>
+:root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#dce0e4;background:#111417;font-synthesis:none;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;--line:#2a3239;--muted:#81909b;--accent:#c4ed87;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}body{margin:0}button,input,select{font:inherit}button{cursor:pointer;color:inherit}button:disabled,input:disabled,select:disabled{cursor:not-allowed;opacity:.4}button,a,input,select,summary{outline:none}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}a{color:inherit;text-decoration:none}[hidden]{display:none!important}.icon{vertical-align:middle;flex-shrink:0}.mono{font-family:var(--mono)}.tiny-dot{width:5px;height:5px;display:inline-block;border-radius:50%;background:#637381;flex-shrink:0}.tiny-dot.accent{background:var(--accent)}.sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+#app,.workspace{height:100dvh;min-height:0;overflow:hidden}.workspace{display:flex}.sidebar{width:280px;min-width:0;flex-shrink:0;background:#171b1f;border-right:1px solid #333e46;display:flex;flex-direction:column;z-index:1}.sidebar-header{height:65px;flex-shrink:0;padding:0 18px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}.brand{display:flex;align-items:center;gap:9px;font-size:22px;font-weight:650;letter-spacing:-.8px}.brand-light{font-weight:450;color:#bdc8d0}.brand-mark{display:grid;place-items:center;width:30px;height:30px;border-radius:7px;background:var(--accent);color:#28331e}.brand-mark>.icon{width:21px;height:21px;stroke-width:2}.version{font-size:9px;font-family:var(--mono);letter-spacing:0;color:#758492;border:1px solid #39444d;border-radius:3px;padding:2px 4px;margin-left:3px}.sidebar-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 16px 10px;scrollbar-gutter:stable}.side-section{padding-bottom:17px;margin-bottom:17px;border-bottom:1px solid var(--line)}.section-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}.section-heading h1,.section-heading h2{margin:0;font-size:12px;font-weight:550;letter-spacing:.5px;color:#c3d0d9}.section-heading h1{font-size:13px}.section-heading>.icon{width:14px;height:14px;color:#7b8a96}.hint{font-size:10px;line-height:1.7;color:#81909b;margin:8px 0 0}.muted,.small{font-size:10px;line-height:1.7;color:var(--muted)}.button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:32px;border-radius:5px;padding:6px 9px;font-size:11px;font-weight:500;white-space:nowrap;transition:background .15s,border-color .15s}.button .icon{width:14px;height:14px}.primary{background:var(--accent);border:1px solid var(--accent);color:#26321c}.primary:hover{background:#d3f7a0;border-color:#d3f7a0}.primary.disconnect{background:#263020;border-color:#596e47;color:#c3df9e}.secondary{background:#222930;border:1px solid #38454f;color:#bccbd5}.secondary:hover{background:#2b3526;border-color:#667c50}.full-width{width:100%}.full-width+.full-width,.export-menu{margin-top:7px}.icon-button{background:transparent;border:0;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;color:#91a3b0;border-radius:4px;flex-shrink:0}.icon-button:hover{color:#d9e6ef;background:#2e3942}.icon-button>.icon{width:16px;height:16px}.text-button{background:none;border:0;padding:0;color:#99b480;font-size:10px;white-space:nowrap}.text-button:hover{color:var(--accent)}.status-pill{display:inline-flex;align-items:center;gap:5px;font-size:10px;color:#8e9fab;white-space:nowrap}.status-pill.connected{color:#bddd9d}.status-pill.connected>.tiny-dot{background:var(--accent)}.status-pill.demo-status{color:#e1c07e}.status-pill.demo-status>.tiny-dot{background:#d9b971}.device-info{margin:0 0 12px;min-width:0}.device-info strong{display:block;font-size:11px;font-weight:500;color:#aebec9;overflow-wrap:anywhere}.device-info>span{display:block;font-size:10px;color:#6f8392;line-height:1.7;margin-top:5px}.notice{display:grid;grid-template-columns:1fr 28px;gap:6px;align-items:center;padding:9px;font-size:10px;line-height:1.8;color:#e6c086;background:#2c281e;border:1px solid #554b33;border-radius:5px;margin-top:12px}.notice>span{grid-column:1/-1}.notice .text-button{justify-self:start;color:#e6c086}
+.settings-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.setting{display:block;font-size:10px;line-height:1.4;color:#95a6b4}.unit-input{position:relative;margin-top:6px}.unit-input input{width:100%;height:32px;border:1px solid #394650;background:#11171c;border-radius:4px;color:#d3dfe8;font-size:11px;font-family:var(--mono);padding:0 28px 0 8px;appearance:textfield;-moz-appearance:textfield}.unit-input input::-webkit-inner-spin-button{display:none}.unit-input>span{position:absolute;right:7px;top:10px;font-size:9px;color:#687f90;font-family:var(--mono);pointer-events:none}select{border:1px solid #3b4954;border-radius:4px;background:#1c242b;color:#b4c3cf;padding:6px 7px;font-size:11px;color-scheme:dark}label select{width:100%;margin-top:6px}details summary{list-style:none;display:flex;align-items:center;justify-content:space-between;font-size:10px;color:#93a5b3;margin-top:10px;cursor:pointer}details summary::-webkit-details-marker{display:none}details[open] summary>.icon{transform:rotate(180deg)}details summary .icon{width:12px;height:12px}.advanced-grid{margin-top:12px}.config-summary{font-size:8px;color:#607686;margin-top:9px}.display-setting{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:#a7bac7;margin-bottom:12px}.font-control{display:flex;align-items:center;gap:1px;border:1px solid #394650;border-radius:5px;padding:1px;background:#121a20}.font-control .icon-button{width:25px;height:27px;font-size:16px}.font-input{display:flex;align-items:center;gap:3px}.font-input input{width:30px;appearance:textfield;-moz-appearance:textfield;background:none;border:0;padding:0;color:#d5e2ec;font-family:var(--mono);font-size:12px;text-align:center}.font-input input::-webkit-inner-spin-button{display:none}.font-input span{font-size:9px;color:#7890a0;margin-right:4px}.toggle-label{display:flex;align-items:center;gap:8px;font-size:11px;color:#a3b6c4;cursor:pointer}.toggle-label input,.level-filter input{accent-color:var(--accent);width:12px;height:12px;margin:0;cursor:pointer;color-scheme:dark;flex-shrink:0}.action-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:12px}.action-grid>.button{font-size:10px;padding:6px}.active,.follow-button{color:#c8eaa3;border-color:#556c42;background:#293622}.follow-button{margin-top:7px;font-size:10px}.follow-button>span{font-family:var(--mono);font-size:9px;color:#9cbb7c}.subtle-badge{font-size:8px;padding:3px 5px;font-family:var(--mono);border:1px solid #3c4953;border-radius:3px;color:#8ba0ae;letter-spacing:.5px}.demo-badge{border-color:#665436;color:#d1b175}
+.search-bar{display:flex;align-items:center;gap:7px;border:1px solid #394650;background:#11171c;border-radius:5px;padding:0 8px;height:34px}.search-bar>.icon{width:13px;height:13px;color:#8096a6}.search-bar input{min-width:0;flex:1;color:#d5e1e9;background:none;border:0;font-size:10px;height:30px;padding:0}.search-bar input::placeholder{color:#6c8393}.search-bar input:focus-visible{outline:0}.search-bar:focus-within{border-color:#89a96b}kbd{font-family:var(--mono);font-size:8px;white-space:nowrap;color:#668193}.filter-caption{display:flex;align-items:center;justify-content:space-between;color:#7d95a5;font-size:10px;margin:12px 0 10px}.level-list{display:grid;grid-template-columns:1fr 1fr;gap:10px 13px}.level-filter{display:flex;align-items:center;gap:5px;font-size:10px;color:#a4b8c6;cursor:pointer;min-width:0}.level-symbol{font-size:10px;font-weight:650;width:16px;text-align:center;font-family:var(--mono);padding:2px 0;border-radius:3px;background:color-mix(in srgb,currentColor 10%,transparent);color:var(--level-color)}.level-E{--level-color:#f58b8b}.level-W{--level-color:#e6bc70}.level-I{--level-color:#9dc4a4}.level-D{--level-color:#8fadde}.level-V{--level-color:#b8a3db}.level-U{--level-color:#7e8894}.level-count{margin-left:auto;font-size:9px;color:#688194}.tag-list{display:flex;align-content:start;gap:6px;flex-wrap:wrap;max-height:160px;overflow-y:auto}.tag-list p{margin:0}.tag-chip{background:#202931;border:1px solid #354551;border-radius:4px;padding:4px 6px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#9aafbd;font-size:10px;font-family:var(--mono)}.tag-chip:hover{border-color:#657c4c}.tag-chip.selected{background:#2a3522;border-color:#4d633c;color:var(--accent)}.no-results{color:#dcba7b}.dropdown{margin-top:7px;background:#202a32;border:1px solid #3b4c58;border-radius:5px;padding:5px}.dropdown button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:4px;padding:9px;font-size:11px}.dropdown button:hover{background:#34442a;color:var(--accent)}.dropdown p{margin:6px 8px;font-size:9px;line-height:1.7;color:#8298a8}.command-bar>input{width:100%;background:#11171c;border:1px solid #3b4c58;border-radius:4px;outline:none;color:#d2e2ef;padding:8px;font-family:var(--mono);font-size:11px;height:34px}.command-bar>input:focus{border-color:#89a96b}.command-bar>input::placeholder{color:#8094a3}.command-actions{display:flex;align-items:center;gap:7px;margin-top:8px}.command-actions select{flex:1;min-width:0;height:32px}.command-actions button{flex:1}.privacy-note{font-size:9px;line-height:1.8;color:#6f8798;margin:0 0 7px}.privacy-note>.icon{width:12px;height:12px;margin-right:3px;color:#9cb581}
+.sidebar-footer{padding:12px 16px;background:#151d23;border-top:1px solid #334551;flex-shrink:0;font-size:9px;color:#7d97a9}.capture-line{display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:9px;font-size:9px}.capture-line>span:first-child{display:flex;align-items:center;gap:6px}.capture-line>#buffer-usage{font-family:var(--mono);font-size:8px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;font-size:9px}.metrics>span{display:flex;gap:5px;align-items:baseline;min-width:0}.metrics strong{font-family:var(--mono);font-weight:400;color:#a7bdcc}#toast{padding:9px 10px;margin-bottom:10px;background:#2c3926;border:1px solid #536d41;border-radius:4px;color:#d0e9af;font-size:10px;line-height:1.6}
+.main-panel{position:relative;min-width:0;flex:1;height:100%;background:#111417;overflow:hidden}.log-viewport{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;outline:none;--log-font-size:12px;--log-row-height:20px}.log-spacer{position:relative;min-width:100%;overflow:hidden}.log-rows{position:absolute;left:0;right:0;top:0;will-change:transform}.log-row{height:var(--log-row-height);display:grid;grid-template-columns:7ch 13ch 4ch 14ch minmax(0,1fr);align-items:center;position:relative;font-family:var(--mono);font-size:var(--log-font-size);line-height:var(--log-row-height);white-space:pre;color:#bbc7d1;padding-right:16px}.log-row:nth-child(even){background:#ffffff02}.log-row:hover{background:#26333f55}.log-row.no-time{grid-template-columns:7ch 4ch 14ch minmax(0,1fr)}.log-row.no-time .log-time{display:none}.line-number{color:#485f70;text-align:right;padding-right:2ch;user-select:none}.log-time{color:#71899a}.log-level{color:var(--level-color);font-weight:600}.log-tag{color:#88a4b7;overflow:hidden;text-overflow:ellipsis;padding-right:2ch}.log-body{padding-right:16px}.log-row.level-E .log-body{color:#e6a0a0}.log-row.level-W .log-body{color:#d6b684}.kind-system .log-body{color:#7b9c80}.kind-tx .log-body{color:#bfce9a}.inline-note{color:#839eaf;font-size:.85em;margin-left:12px;padding:1px 4px;border:1px solid #3b4c58;border-radius:3px}mark{background:#c4ed8733;color:#d3f7a0;border-radius:2px}
+dialog{background:#1c252d;color:#b7ccda;border:1px solid #495e6d;max-width:520px;border-radius:10px;padding:25px;box-shadow:0 20px 80px #0008}dialog::backdrop{background:#0009;backdrop-filter:blur(3px)}.dialog-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:15px;gap:10px}.dialog-heading h2{font-size:18px;margin:0;color:#e0e7ed}dialog ol{padding-left:22px;font-size:12px;line-height:2}dialog p{font-size:11px;line-height:1.9;color:#8fa7b9}.dialog-foot{margin-top:20px;border-top:1px solid #344855;padding-top:15px;font-size:10px;color:#a6c489}::-webkit-scrollbar{width:7px;height:7px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:#394e5d;border-radius:5px;border:1px solid #151c22}::-webkit-scrollbar-thumb:hover{background:#586f80}
+@media(max-width:900px){.sidebar{width:240px}.sidebar-scroll{padding:14px 12px 8px}.sidebar-header{padding:0 12px}.sidebar-footer{padding:10px 12px}.version{display:none}.settings-grid{gap:7px}.unit-input input{font-size:10px;padding-left:6px}.level-list{gap:9px}.search-bar kbd{display:none}}
+@media(max-width:520px){.sidebar{width:176px}.sidebar-scroll{padding:12px 9px 8px}.sidebar-header{height:52px;padding:0 10px}.brand{font-size:18px;gap:6px}.brand-mark{height:26px;width:26px}.sidebar-header>.icon-button{width:23px}.sidebar-footer{padding:9px}.section-heading h1,.section-heading h2{font-size:10px;letter-spacing:0}.status-pill{font-size:8px;gap:4px}.settings-grid{grid-template-columns:1fr}.advanced-grid{grid-template-columns:1fr 1fr}.config-summary{font-size:7px}.device-info strong{font-size:10px}.device-info>span{font-size:9px}.button{font-size:10px;padding:6px}.button>.icon{width:12px;height:12px}.hint{font-size:9px}.level-list{grid-template-columns:1fr}.level-count{margin-left:auto}.display-setting{flex-wrap:wrap;gap:9px;font-size:10px}.font-control{margin-left:auto}.action-grid{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr;font-size:8px;column-gap:5px}.metrics>span{flex-wrap:wrap;gap:3px}.capture-line{flex-wrap:wrap;gap:6px;font-size:8px}.section-heading>.text-button{font-size:9px}.tag-chip{font-size:9px}.search-bar{padding:0 6px;gap:4px}.search-bar input{font-size:9px}.search-bar>.icon{width:11px}.side-section{margin-bottom:14px;padding-bottom:14px}}
+
+</style>
+  </head>
+  <body><div id="app"><p style="padding:24px;color:#c4ed87">正在打开本地串口日志工具。如果此提示一直保留，请用最新版桌面 Chrome 或 Edge 打开，并允许 JavaScript。</p></div>
+<!-- 全部程序内嵌；不加载网络资源，不需要 Node 或本地服务。 -->
+<script>
+(() => {
+const paths = {
+  terminal: '<path d="m5 6 6 6-6 6m9 0h5"/>',
+  plug: '<path d="M9 3v4m6-4v4M7 7h10v4a5 5 0 0 1-10 0V7Zm5 9v5"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
+  trash: '<path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/>',
+  copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
+  play: '<path d="m8 4 12 8-12 8Z"/>',
+  arrow: '<path d="M12 4v16m-6-6 6 6 6-6"/>',
+  send: '<path d="m3 3 18 9-18 9 4-9-4-9Zm4 9h14"/>',
+  chip: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4"/><rect x="10" y="10" width="4" height="4"/>',
+  settings: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>',
+  check: '<path d="m5 12 4 4 10-10"/>',
+  shield: '<path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Z"/><path d="m8 12 3 3 5-6"/>',
+  book: '<path d="M12 6v15M3 3c4 0 7 1 9 3 2-2 5-3 9-3v15c-4 0-7 1-9 3-2-2-5-3-9-3V3Z"/>',
+  close: '<path d="m6 6 12 12M6 18 18 6"/>',
+  pulse: '<path d="M2 12h4l3-8 6 16 3-8h4"/>',
+  chevron: '<path d="m8 10 4 4 4-4"/>'
+};
+function icon(name, cls = "") {
+  return `<svg class="icon ${cls}" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] ?? paths.terminal}</svg>`;
+}
+const LEVELS = ["E", "W", "I", "D", "V", "U"];
+function stripAnsi(text) {
+  return text.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "").replace(/(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g, "").replace(/\x1b[()][A-Z0-9]|\x1b[@-Z\\-_]/g, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
+}
+function parseLog(raw, id, receivedAt = Date.now(), kind = "rx", segmented = false) {
+  const text = stripAnsi(raw);
+  const match = kind === "rx" ? /^\s*([EWIDV])\s+\(([^)]+)\)\s+([^:]+):\s?(.*)$/.exec(text) : null;
+  return {
+    id,
+    receivedAt,
+    raw,
+    text,
+    level: match ? match[1] : "U",
+    deviceTime: match?.[2],
+    tag: match?.[3].trim(),
+    message: match?.[4] ?? text,
+    kind,
+    segmented
+  };
+}
+function matches(entry, filter) {
+  return filter.levels.has(entry.level) && (!filter.tags.size || filter.tags.has(entry.tag ?? "未分类")) && (!filter.query || entry.text.toLocaleLowerCase().includes(filter.query.toLocaleLowerCase()));
+}
+function timeLabel(time) {
+  const date = new Date(time);
+  return `${date.toLocaleTimeString("en-GB", { hour12: false })}.${String(date.getMilliseconds()).padStart(3, "0")}`;
+}
+function exportLogs(entries, timestamp) {
+  return entries.map((e) => `${timestamp ? `[${timeLabel(e.receivedAt)}] ` : ""}${e.text}${e.segmented ? " [长行分段]" : ""}`).join("\n") + (entries.length ? "\n" : "");
+}
+function encodeCommand(text, ending) {
+  return new TextEncoder().encode(text + (ending === "CRLF" ? "\r\n" : ending === "LF" ? "\n" : ""));
+}
+class LogBuffer {
+  constructor(maxLines = 5e4, maxBytes = 16 * 1024 * 1024) {
+    this.maxLines = maxLines;
+    this.maxBytes = maxBytes;
+    if (maxLines < 1 || maxBytes < 1) throw new Error("Invalid buffer limits");
+    this.entries = new Array(maxLines);
+  }
+  maxLines;
+  maxBytes;
+  entries;
+  head = 0;
+  size = 0;
+  textBytes = 0;
+  dropped = 0;
+  revision = 0;
+  counts = /* @__PURE__ */ new Map();
+  tags = /* @__PURE__ */ new Map();
+  // Conservative UTF-16 footprint of stored text fields, not total JS heap usage.
+  cost(e) {
+    return (e.raw.length + e.text.length + e.message.length) * 2;
+  }
+  count(e, delta) {
+    this.counts.set(e.level, (this.counts.get(e.level) ?? 0) + delta);
+    const tag = e.tag ?? "未分类";
+    const count = (this.tags.get(tag) ?? 0) + delta;
+    if (count) this.tags.set(tag, count);
+    else this.tags.delete(tag);
+  }
+  evict() {
+    const entry = this.entries[this.head];
+    this.textBytes -= this.cost(entry);
+    this.count(entry, -1);
+    this.entries[this.head] = void 0;
+    this.head = (this.head + 1) % this.maxLines;
+    this.size--;
+    this.dropped++;
+  }
+  push(entry) {
+    const cost = this.cost(entry);
+    if (cost > this.maxBytes) {
+      this.dropped++;
+      this.revision++;
+      return;
+    }
+    while (this.size && (this.size === this.maxLines || this.textBytes + cost > this.maxBytes)) this.evict();
+    this.entries[(this.head + this.size) % this.maxLines] = entry;
+    this.size++;
+    this.textBytes += cost;
+    this.count(entry, 1);
+    this.revision++;
+  }
+  at(index) {
+    return index >= 0 && index < this.size ? this.entries[(this.head + index) % this.maxLines] : void 0;
+  }
+  all() {
+    return Array.from({ length: this.size }, (_, index) => this.at(index));
+  }
+  clear() {
+    this.entries = new Array(this.maxLines);
+    this.head = 0;
+    this.size = 0;
+    this.textBytes = 0;
+    this.dropped = 0;
+    this.counts.clear();
+    this.tags.clear();
+    this.revision++;
+  }
+}
+class LineDecoder {
+  constructor(onLine, maxLineBytes = 64 * 1024, idleTimeoutMs = 20) {
+    this.onLine = onLine;
+    this.maxLineBytes = maxLineBytes;
+    this.idleTimeoutMs = idleTimeoutMs;
+    this.validateTimeout(idleTimeoutMs);
+  }
+  onLine;
+  maxLineBytes;
+  idleTimeoutMs;
+  decoder = new TextDecoder("utf-8");
+  pending = "";
+  pendingBytes = 0;
+  afterCR = false;
+  afterIdle = false;
+  timer;
+  lastReceivedAt;
+  get partial() {
+    return this.pending;
+  }
+  validateTimeout(ms) {
+    if (!Number.isInteger(ms) || ms < 1 || ms > 5e3) throw new RangeError("Idle timeout must be 1–5000 ms");
+  }
+  setIdleTimeout(ms) {
+    this.validateTimeout(ms);
+    this.idleTimeoutMs = ms;
+    this.scheduleIdle();
+  }
+  push(bytes) {
+    if (!bytes.byteLength) return;
+    const now = performance.now();
+    if (this.lastReceivedAt !== void 0 && now - this.lastReceivedAt >= this.idleTimeoutMs) this.finishIdle();
+    this.lastReceivedAt = now;
+    this.accept(this.decoder.decode(bytes, { stream: true }));
+    this.scheduleIdle();
+  }
+  scheduleIdle() {
+    clearTimeout(this.timer);
+    this.timer = void 0;
+    if (!this.pending || this.lastReceivedAt === void 0) return;
+    const remaining = this.idleTimeoutMs - (performance.now() - this.lastReceivedAt);
+    if (remaining <= 0) this.finishIdle();
+    else this.timer = setTimeout(() => this.scheduleIdle(), remaining);
+  }
+  finishIdle() {
+    clearTimeout(this.timer);
+    this.timer = void 0;
+    if (this.pending) {
+      this.emit();
+      this.afterIdle = true;
+    }
+  }
+  emit(segmented = false) {
+    this.onLine(this.pending, segmented);
+    this.pending = "";
+    this.pendingBytes = 0;
+  }
+  accept(text) {
+    for (const char of text) {
+      if (char === "\n" && this.afterCR) {
+        this.afterCR = false;
+        continue;
+      }
+      this.afterCR = false;
+      if (char === "\r" || char === "\n") {
+        if (!this.afterIdle || this.pending) this.emit();
+        this.afterIdle = false;
+        this.afterCR = char === "\r";
+        continue;
+      }
+      this.afterIdle = false;
+      const code = char.codePointAt(0);
+      const bytes = code <= 127 ? 1 : code <= 2047 ? 2 : code <= 65535 ? 3 : 4;
+      if (this.pendingBytes + bytes > this.maxLineBytes) this.emit(true);
+      this.pending += char;
+      this.pendingBytes += bytes;
+    }
+  }
+  flush() {
+    this.accept(this.decoder.decode());
+    if (this.pending) this.emit();
+    this.reset();
+  }
+  reset() {
+    clearTimeout(this.timer);
+    this.timer = void 0;
+    this.lastReceivedAt = void 0;
+    this.decoder = new TextDecoder("utf-8");
+    this.pending = "";
+    this.pendingBytes = 0;
+    this.afterCR = false;
+    this.afterIdle = false;
+  }
+}
+function serialError(error) {
+  const name = error instanceof Error ? error.name : "";
+  if (name === "NetworkError" || name === "InvalidStateError") return "串口无法访问。请关闭其他串口监视器，检查 USB 连接后重试。";
+  if (name === "SecurityError" || name === "NotAllowedError") return "串口访问未获授权。请在桌面 Chrome / Edge 重新选择设备；独立版若被浏览器策略限制，可改用 localhost 或 HTTPS。";
+  return "串口读写失败。请检查设备、波特率与 USB 连接后重试。";
+}
+class SerialConnection {
+  constructor(requestPort, hooks) {
+    this.requestPort = requestPort;
+    this.hooks = hooks;
+  }
+  requestPort;
+  hooks;
+  state = "idle";
+  port;
+  reader;
+  writer;
+  readTask;
+  writeTask;
+  closeTask;
+  setState(state) {
+    this.state = state;
+    this.hooks.state(state);
+  }
+  async connect(options) {
+    if (this.state !== "idle") return;
+    this.setState("selecting");
+    try {
+      this.port = await this.requestPort();
+      this.setState("connecting");
+      await this.port.open(options);
+      this.setState("connected");
+      this.hooks.opened(this.port.getInfo());
+      this.readTask = this.read();
+    } catch (error) {
+      this.port = void 0;
+      this.setState("idle");
+      if (!(error instanceof Error && error.name === "NotFoundError")) this.hooks.error(serialError(error));
+    }
+  }
+  async read() {
+    let failures = 0;
+    try {
+      while (this.state === "connected" && this.port?.readable) {
+        this.reader = this.port.readable.getReader();
+        try {
+          while (this.state === "connected") {
+            const { value, done } = await this.reader.read();
+            if (done) return;
+            if (value) {
+              this.hooks.data(value);
+              failures = 0;
+            }
+          }
+        } catch (error) {
+          if (this.state === "connected") {
+            this.hooks.error(serialError(error));
+            if (++failures >= 3 || !this.port?.readable) return;
+          }
+        } finally {
+          this.reader.releaseLock();
+          this.reader = void 0;
+        }
+      }
+    } finally {
+      if (this.state === "connected") queueMicrotask(() => {
+        void this.disconnect();
+      });
+    }
+  }
+  async send(bytes) {
+    if (this.state !== "connected" || !this.port?.writable || this.writer) return false;
+    try {
+      this.writer = this.port.writable.getWriter();
+      this.writeTask = this.writer.write(bytes);
+      await this.writeTask;
+      return true;
+    } catch (error) {
+      this.hooks.error(serialError(error));
+      return false;
+    } finally {
+      this.writer?.releaseLock();
+      this.writer = void 0;
+      this.writeTask = void 0;
+    }
+  }
+  disconnect() {
+    if (this.closeTask) return this.closeTask;
+    if (this.state !== "connected") return Promise.resolve();
+    this.setState("closing");
+    this.closeTask = this.close().finally(() => {
+      this.closeTask = void 0;
+    });
+    return this.closeTask;
+  }
+  async close() {
+    const port = this.port;
+    try {
+      await Promise.allSettled([this.reader?.cancel(), this.writer?.abort()]);
+      await Promise.allSettled([this.readTask, this.writeTask]);
+      await port?.close();
+    } catch (error) {
+      this.hooks.error(serialError(error));
+    } finally {
+      this.port = void 0;
+      this.readTask = void 0;
+      this.hooks.ended();
+      this.setState("idle");
+    }
+  }
+  deviceRemoved(port) {
+    if (port === this.port && this.state === "connected") {
+      this.hooks.error("设备已拔出，已保留接收的日志。重新插入后点击连接。");
+      void this.disconnect();
+    }
+  }
+}
+const DEFAULTS = { serial: { baudRate: 921600, dataBits: 8, stopBits: 1, parity: "none", flowControl: "none" }, timestamps: true, ending: "LF", idleTimeoutMs: 20, fontSize: 12 };
+function readPreferences() {
+  try {
+    const value = JSON.parse(localStorage.getItem("esp-log-preferences") ?? "null");
+    const s = value?.serial;
+    if (!s || !Number.isInteger(s.baudRate) || s.baudRate < 1 || s.baudRate > 4e6 || ![7, 8].includes(s.dataBits) || ![1, 2].includes(s.stopBits) || !["none", "even", "odd"].includes(s.parity) || !["none", "hardware"].includes(s.flowControl)) return structuredClone(DEFAULTS);
+    return {
+      serial: s,
+      timestamps: typeof value.timestamps === "boolean" ? value.timestamps : true,
+      ending: ["LF", "CRLF", "NONE"].includes(value.ending) ? value.ending : "LF",
+      idleTimeoutMs: Number.isInteger(value.idleTimeoutMs) && value.idleTimeoutMs >= 1 && value.idleTimeoutMs <= 5e3 ? value.idleTimeoutMs : DEFAULTS.idleTimeoutMs,
+      fontSize: Number.isInteger(value.fontSize) && value.fontSize >= 10 && value.fontSize <= 24 ? value.fontSize : DEFAULTS.fontSize
+    };
+  } catch {
+    return structuredClone(DEFAULTS);
+  }
+}
+function savePreferences(preferences2) {
+  try {
+    localStorage.setItem("esp-log-preferences", JSON.stringify(preferences2));
+  } catch {
+  }
+}
+function highlighted(text, query2) {
+  const fragment = document.createDocumentFragment();
+  if (!query2) {
+    fragment.append(text);
+    return fragment;
+  }
+  const lower = text.toLocaleLowerCase(), needle = query2.toLocaleLowerCase();
+  let start = 0, index;
+  while ((index = lower.indexOf(needle, start)) !== -1) {
+    fragment.append(text.slice(start, index));
+    const mark = document.createElement("mark");
+    mark.textContent = text.slice(index, index + query2.length);
+    fragment.append(mark);
+    start = index + query2.length;
+  }
+  fragment.append(text.slice(start));
+  return fragment;
+}
+class VirtualLogView {
+  constructor(viewport, onFollow, copy) {
+    this.viewport = viewport;
+    this.onFollow = onFollow;
+    this.copy = copy;
+    this.spacer.className = "log-spacer";
+    this.rows.className = "log-rows";
+    this.spacer.append(this.rows);
+    viewport.append(this.spacer);
+    viewport.addEventListener("scroll", () => {
+      if (viewport.scrollTop < this.lastScrollTop - 2 && this.following) this.setFollowing(false);
+      this.lastScrollTop = viewport.scrollTop;
+      this.render();
+    });
+    viewport.addEventListener("wheel", (event) => {
+      if (event.deltaY < 0) this.setFollowing(false);
+    }, { passive: true });
+    new ResizeObserver(() => {
+      this.lastSignature = "";
+      this.update(this.records, this.partial, this.query, this.timestamp);
+    }).observe(viewport);
+  }
+  viewport;
+  onFollow;
+  copy;
+  records = [];
+  partial;
+  query = "";
+  timestamp = true;
+  lastSignature = "";
+  lastScrollTop = 0;
+  width = 0;
+  spacer = document.createElement("div");
+  rows = document.createElement("div");
+  following = true;
+  fontSize = 12;
+  get rowHeight() {
+    return Math.ceil(this.fontSize * 1.6);
+  }
+  setFontSize(size) {
+    if (!Number.isInteger(size) || size < 10 || size > 24) return;
+    const topRow = this.viewport.scrollTop / this.rowHeight;
+    this.fontSize = size;
+    this.viewport.style.setProperty("--log-font-size", `${size}px`);
+    this.viewport.style.setProperty("--log-row-height", `${this.rowHeight}px`);
+    this.width = 0;
+    this.lastSignature = "";
+    this.spacer.style.minWidth = "";
+    this.spacer.style.height = `${(this.records.length + (this.partial ? 1 : 0)) * this.rowHeight}px`;
+    if (this.following) this.bottom();
+    else {
+      this.viewport.scrollTop = topRow * this.rowHeight;
+      this.lastScrollTop = this.viewport.scrollTop;
+      this.render();
+    }
+  }
+  setFollowing(value) {
+    this.following = value;
+    this.onFollow(value);
+    if (value) this.bottom();
+  }
+  bottom() {
+    this.viewport.scrollTop = this.viewport.scrollHeight;
+    this.lastScrollTop = this.viewport.scrollTop;
+    this.render();
+  }
+  update(records, partial, query2, timestamp) {
+    const oldTop = this.records[Math.floor(this.viewport.scrollTop / this.rowHeight)]?.id;
+    const oldFirst = this.records[0]?.id;
+    this.records = records;
+    this.partial = partial;
+    this.query = query2;
+    this.timestamp = timestamp;
+    this.spacer.style.height = `${(records.length + (partial ? 1 : 0)) * this.rowHeight}px`;
+    if (!this.following && oldTop !== void 0 && oldFirst !== records[0]?.id) {
+      const nextIndex = records.findIndex((e) => e.id === oldTop);
+      this.viewport.scrollTop = Math.max(0, nextIndex) * this.rowHeight;
+      this.lastScrollTop = this.viewport.scrollTop;
+    }
+    if (!records.length && !partial) {
+      this.width = 0;
+      this.spacer.style.minWidth = "";
+    }
+    if (this.following) this.bottom();
+    else this.render();
+  }
+  render() {
+    const count = this.records.length + (this.partial ? 1 : 0);
+    const start = Math.max(0, Math.floor(this.viewport.scrollTop / this.rowHeight) - 6);
+    const end = Math.min(count, start + Math.ceil(this.viewport.clientHeight / this.rowHeight) + 14);
+    const visible = [];
+    for (let i = start; i < end; i++) visible.push(this.records[i] ?? this.partial);
+    const signature = `${start}:${visible.map((e) => e.id).join(",")}:${this.partial?.text ?? ""}:${this.query}:${this.timestamp}:${this.fontSize}`;
+    if (signature === this.lastSignature) return;
+    this.lastSignature = signature;
+    this.rows.style.transform = `translateY(${start * this.rowHeight}px)`;
+    const fragment = document.createDocumentFragment();
+    for (let i = 0; i < visible.length; i++) {
+      const entry = visible[i], isPartial = entry === this.partial;
+      const row = document.createElement("div");
+      row.className = `log-row level-${entry.level} kind-${entry.kind}${isPartial ? " partial" : ""}${this.timestamp ? "" : " no-time"}`;
+      row.dataset.id = String(entry.id);
+      const number = document.createElement("span");
+      number.className = "line-number";
+      number.textContent = isPartial ? "…" : String(entry.id);
+      const time = document.createElement("span");
+      time.className = "log-time";
+      time.textContent = timeLabel(entry.receivedAt);
+      const level = document.createElement("span");
+      level.className = "log-level";
+      level.textContent = entry.kind === "system" ? "SYS" : entry.kind === "tx" ? "TX" : entry.level === "U" ? "—" : entry.level;
+      const tag = document.createElement("span");
+      tag.className = "log-tag";
+      tag.title = entry.tag ?? "";
+      tag.append(highlighted(entry.tag ?? "—", this.query));
+      const body = document.createElement("span");
+      body.className = "log-body";
+      body.append(highlighted(`${entry.deviceTime ? `(${entry.deviceTime}) ` : ""}${entry.message}`, this.query));
+      if (entry.segmented || isPartial) {
+        const note = document.createElement("span");
+        note.className = "inline-note";
+        note.textContent = entry.segmented ? "长行分段" : "接收中";
+        body.append(note);
+      }
+      row.title = "双击复制此行";
+      row.ondblclick = () => this.copy(exportLogs([entry], this.timestamp));
+      row.append(number, time, level, tag, body);
+      fragment.append(row);
+      const cells = Array.from(body.textContent ?? "").reduce((sum, char) => sum + (char.codePointAt(0) > 255 ? 2 : 1), 0);
+      this.width = Math.max(this.width, Math.ceil((cells + (this.timestamp ? 38 : 25)) * this.fontSize * 0.68) + 32);
+    }
+    this.spacer.style.minWidth = `${this.width}px`;
+    this.rows.replaceChildren(fragment);
+  }
+}
+const $ = (id) => document.getElementById(id);
+const preferences = readPreferences();
+const labels = { E: "错误", W: "警告", I: "信息", D: "调试", V: "详细", U: "未分类" };
+$("app").innerHTML = `<div class="workspace">
+<aside class="sidebar" aria-label="设置与操作">
+  <header class="sidebar-header">
+    <a class="brand" href="#app" aria-label="ESP Log 首页"><span class="brand-mark">${icon("terminal")}</span><span>ESP <span class="brand-light">Log</span></span><span class="version">1.0</span></a>
+    <button id="help-button" class="icon-button" title="使用说明" aria-label="使用说明">${icon("book")}</button>
+  </header>
+  <div class="sidebar-scroll">
+    <section class="side-section">
+      <div class="section-heading"><h1>串口监视器</h1><span id="connection-status" class="status-pill"><span class="tiny-dot"></span> 未连接</span></div>
+      <div class="device-info"><strong id="device-name">尚未连接设备</strong><span id="device-description">通过 USB 连接 ESP32，然后选择串口</span></div>
+      <button id="connect" class="button primary full-width">${icon("plug")} 选择串口并连接</button>
+      <button id="demo" class="button secondary full-width">${icon("play")} 体验演示</button>
+      <p id="empty-state" class="hint">从左侧连接设备或启动演示，右侧显示日志。</p>
+      <div id="notice" class="notice" role="alert" hidden><span id="notice-text"></span><button id="retry" class="text-button">重试连接</button><button id="dismiss-notice" class="icon-button" aria-label="关闭提示">${icon("close")}</button></div>
+    </section>
+    <section class="side-section connection-section">
+      <div class="section-heading"><h2>串口与分帧</h2>${icon("settings")}</div>
+      <div class="settings-grid">
+        <label class="setting">波特率<div class="unit-input"><input id="baud" type="number" min="1" max="4000000" step="1" list="baud-rates" aria-label="波特率"/><span>bps</span></div></label>
+        <label class="setting">空闲分帧超时<div class="unit-input"><input id="idle-timeout" type="number" min="1" max="5000" step="1" required aria-label="空闲分帧超时" aria-describedby="framing-hint"/><span>ms</span></div></label>
+      </div>
+      <datalist id="baud-rates">${[9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 2e6].map((v) => `<option value="${v}"></option>`).join("")}</datalist>
+      <p id="framing-hint" class="hint">遇换行立即分帧，否则等待空闲超时。</p>
+      <details id="advanced"><summary>高级串口参数 ${icon("chevron")}</summary><div class="settings-grid advanced-grid">
+        <label class="setting">数据位<select id="data-bits"><option>8</option><option>7</option></select></label>
+        <label class="setting">停止位<select id="stop-bits"><option>1</option><option>2</option></select></label>
+        <label class="setting">校验<select id="parity"><option value="none">无</option><option value="even">偶校验</option><option value="odd">奇校验</option></select></label>
+        <label class="setting">流控<select id="flow"><option value="none">无</option><option value="hardware">硬件</option></select></label>
+      </div></details>
+      <div class="config-summary mono" id="config-summary">8 DATA · 1 STOP · NO PARITY</div>
+    </section>
+    <section class="side-section">
+      <div class="section-heading"><h2>日志显示</h2><span id="mode-badge" class="subtle-badge">LIVE</span></div>
+      <div class="display-setting"><label for="font-size">日志字号</label><div class="font-control"><button id="font-decrease" class="icon-button" aria-label="减小日志字号">−</button><div class="font-input"><input id="font-size" type="number" min="10" max="24" step="1" required aria-label="日志字号"/><span>px</span></div><button id="font-increase" class="icon-button" aria-label="增大日志字号">＋</button></div></div>
+      <label class="toggle-label"><input id="timestamps" type="checkbox"/>显示接收时间戳</label>
+      <div class="action-grid"><button id="pause" class="button secondary" title="暂停滚动" aria-label="暂停滚动">${icon("pause")} 暂停滚动</button><button id="clear" class="button secondary" title="清空日志" aria-label="清空日志">${icon("trash")} 清空日志</button></div>
+      <button id="bottom" class="button follow-button full-width" hidden>${icon("arrow")} 回到最新日志 <span id="new-lines"></span></button>
+    </section>
+    <section class="side-section">
+      <div class="section-heading"><h2>搜索与筛选</h2><button id="reset-filters" class="text-button">重置筛选</button></div>
+      <div class="search-bar">${icon("search")}<input id="search" type="search" placeholder="搜索内容、TAG、设备时间" aria-label="搜索日志"/><kbd>⌘K</kbd></div>
+      <div class="filter-caption"><span id="match-summary" class="mono">0 条日志</span><button id="all-levels" class="text-button">全选等级</button></div>
+      <div class="level-list">${LEVELS.map((level) => `<label class="level-filter"><input type="checkbox" data-level="${level}" checked/><span class="level-symbol level-${level}">${level === "U" ? "·" : level}</span><span>${labels[level]}</span><span class="level-count mono" id="count-${level}">0</span></label>`).join("")}</div>
+      <div class="filter-caption"><span>标签 TAG</span><button id="reset-tags" class="text-button">重置标签</button></div>
+      <div id="tag-list" class="tag-list"><p class="hint">接收日志后自动识别标签</p></div>
+      <p id="no-results" class="hint no-results" role="status" hidden>没有匹配的日志</p>
+    </section>
+    <section class="side-section">
+      <div class="section-heading"><h2>复制与导出</h2>${icon("download")}</div>
+      <p class="hint">双击日志行可复制单行。</p>
+      <button id="copy" class="button secondary full-width" aria-label="复制筛选结果">${icon("copy")} 复制筛选结果</button>
+      <div class="export-menu"><button id="export-toggle" class="button secondary full-width" aria-expanded="false">${icon("download")} 导出日志 ${icon("chevron")}</button><div id="export-options" class="dropdown" hidden><button id="export-all">全部缓存日志</button><button id="export-filtered">当前筛选结果</button><p>仅导出当前缓存，已淘汰日志不可恢复</p></div></div>
+    </section>
+    <section class="side-section command-section">
+      <div class="section-heading"><h2>发送命令</h2><span class="hint">↑ ↓ 历史</span></div>
+      <form id="command-form" class="command-bar"><input id="command" placeholder="输入文本命令，Enter 发送" aria-label="发送命令" autocomplete="off" disabled/><div class="command-actions"><select id="ending" aria-label="发送换行符"><option value="LF">LF ↵</option><option value="CRLF">CRLF ↵</option><option value="NONE">无换行</option></select><button id="send" type="submit" class="button secondary" disabled>${icon("send")} 发送</button></div></form>
+      <p id="send-status" class="hint" role="status">连接设备后可发送命令</p>
+    </section>
+    <p class="privacy-note">${icon("shield")} 数据仅在本机。日志与命令历史刷新后清除，请及时导出。</p>
+  </div>
+  <footer class="sidebar-footer">
+    <div id="toast" role="status" hidden></div>
+    <div class="capture-line"><span><span id="capture-dot" class="tiny-dot"></span><span id="capture-status">等待连接</span></span><span id="footer-state" class="sr-only">工作台就绪</span><span id="live-dot" class="tiny-dot" hidden></span><span id="buffer-usage">0 / 50,000 行</span></div>
+    <div class="metrics"><span>接收 <strong id="received-bytes">0 B</strong></span><span>缓存 <strong id="cached-lines">0</strong></span><span>匹配 <strong id="matched-lines">0</strong></span><span>淘汰 <strong id="dropped-lines">0</strong></span></div>
+  </footer>
+</aside>
+<main class="main-panel" aria-label="日志显示区"><div id="log-viewport" class="log-viewport" tabindex="0" aria-label="日志列表"></div></main>
+</div>
+<dialog id="help-dialog"><div class="dialog-heading"><h2>开始使用 ESP Log</h2><button id="close-help" class="icon-button" aria-label="关闭说明">${icon("close")}</button></div><ol><li>使用数据线将 ESP32 连接到电脑。</li><li>在桌面 Chrome / Edge 打开本页，设置与固件一致的波特率。</li><li>点击“选择串口并连接”，在浏览器弹窗中授权设备。</li><li>左侧设置显示、筛选、导出和发送命令；右侧全屏高显示日志。</li></ol><p>日志字号支持 10–24 px，调整时行高同步变化并记住设置。双击一条日志可复制该行；批量复制和导出位于左侧。</p><p>串口被占用时，请先关闭其他串口工具。暂停只停止自动滚动，接收继续。缓存超过 50,000 行或 16 MiB 文本时淘汰最旧日志。</p><p>遇换行立即分帧，无换行时等待空闲超时（默认 20 ms）。演示与真实连接互斥，切换会清空日志。工具不主动复位设备，文本命令需固件支持。</p><div class="dialog-foot">所有日志留在本机 · 无账号 · 无后端</div></dialog>
+`;
+const buffer = new LogBuffer();
+let nextId = 1, receivedBytes = 0, dirty = true, filterDirty = true;
+let filtered = [], demoTimer;
+let demoSequence = 0, demoStarted = 0, demoRate = 4, isDemo = false, sending = false;
+let selectedLevels = new Set(LEVELS), selectedTags = /* @__PURE__ */ new Set(), query = "";
+let lastTagSignature = "", pausedAtId = 0;
+const history = [];
+let historyIndex = 0, historyDraft = "";
+const decoder = new LineDecoder((line, segmented) => {
+  buffer.push(parseLog(line, nextId++, Date.now(), "rx", segmented));
+  dirty = true;
+}, 64 * 1024, preferences.idleTimeoutMs);
+const view = new VirtualLogView($("log-viewport"), (following) => {
+  $("pause").innerHTML = `${icon(following ? "pause" : "play")} ${following ? "暂停滚动" : "恢复滚动"}`;
+  $("pause").title = following ? "暂停滚动" : "恢复滚动";
+  $("pause").setAttribute("aria-label", $("pause").title);
+  $("pause").classList.toggle("active", !following);
+  $("bottom").hidden = following;
+  if (!following) pausedAtId = nextId;
+}, (text) => {
+  void copyText(text);
+});
+const fontSizeInput = $("font-size");
+function updateFontSize(size) {
+  if (!Number.isInteger(size) || size < 10 || size > 24) {
+    toast("日志字号需为 10–24 px 的整数");
+    fontSizeInput.value = String(preferences.fontSize);
+    return;
+  }
+  preferences.fontSize = size;
+  fontSizeInput.value = String(size);
+  view.setFontSize(size);
+  savePreferences(preferences);
+  $("font-decrease").disabled = size === 10;
+  $("font-increase").disabled = size === 24;
+}
+updateFontSize(preferences.fontSize);
+fontSizeInput.onchange = () => updateFontSize(Number(fontSizeInput.value));
+$("font-decrease").onclick = () => updateFontSize(preferences.fontSize - 1);
+$("font-increase").onclick = () => updateFontSize(preferences.fontSize + 1);
+function appendSystem(text, kind = "system") {
+  buffer.push(parseLog(text, nextId++, Date.now(), kind));
+  dirty = true;
+}
+function receive(bytes) {
+  receivedBytes += bytes.byteLength;
+  decoder.push(bytes);
+  dirty = true;
+}
+function notify(message) {
+  $("notice-text").textContent = message;
+  $("notice").hidden = false;
+  $("retry").hidden = isDemo;
+}
+let toastTimer;
+function toast(message) {
+  $("toast").textContent = message;
+  $("toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    $("toast").hidden = true;
+  }, 2800);
+}
+const serial = new SerialConnection(() => navigator.serial.requestPort(), {
+  state: () => updateConnection(),
+  data: receive,
+  error: notify,
+  opened: (info) => {
+    $("notice").hidden = true;
+    $("device-name").textContent = info.usbVendorId ? `USB 串口 · ${info.usbVendorId.toString(16).padStart(4, "0").toUpperCase()}:${(info.usbProductId ?? 0).toString(16).padStart(4, "0").toUpperCase()}` : "串口设备";
+    appendSystem(`── 串口已连接 · ${preferences.serial.baudRate} bps ──`);
+  },
+  ended: () => {
+    decoder.flush();
+    appendSystem("── 串口已断开 ──");
+  }
+});
+if ("serial" in navigator) navigator.serial.addEventListener("disconnect", (event) => serial.deviceRemoved(event.target));
+const baud = $("baud");
+baud.value = String(preferences.serial.baudRate);
+$("data-bits").value = String(preferences.serial.dataBits);
+$("stop-bits").value = String(preferences.serial.stopBits);
+$("parity").value = preferences.serial.parity;
+$("flow").value = preferences.serial.flowControl;
+$("timestamps").checked = preferences.timestamps;
+$("ending").value = preferences.ending;
+const idleTimeout = $("idle-timeout");
+idleTimeout.value = String(preferences.idleTimeoutMs);
+idleTimeout.onchange = () => {
+  const value = Number(idleTimeout.value);
+  if (!idleTimeout.checkValidity() || !Number.isInteger(value)) {
+    toast("空闲超时需为 1–5000 ms 的整数");
+    idleTimeout.value = String(preferences.idleTimeoutMs);
+    return;
+  }
+  preferences.idleTimeoutMs = value;
+  decoder.setIdleTimeout(value);
+  savePreferences(preferences);
+};
+function readOptions() {
+  if (!baud.checkValidity() || !Number.isInteger(Number(baud.value)) || !baud.value) {
+    baud.reportValidity();
+    notify("请输入 1–4,000,000 之间的整数波特率。");
+    return null;
+  }
+  return {
+    baudRate: Number(baud.value),
+    dataBits: Number($("data-bits").value),
+    stopBits: Number($("stop-bits").value),
+    parity: $("parity").value,
+    flowControl: $("flow").value
+  };
+}
+function updateConfig() {
+  const options = readOptions();
+  if (!options) return;
+  preferences.serial = options;
+  savePreferences(preferences);
+  $("config-summary").textContent = `${options.dataBits} DATA · ${options.stopBits} STOP · ${options.parity === "none" ? "NO" : options.parity.toUpperCase()} PARITY`;
+}
+for (const id of ["baud", "data-bits", "stop-bits", "parity", "flow"]) $(id).addEventListener("change", updateConfig);
+function updateConnection() {
+  const connected = serial.state === "connected", busy = ["selecting", "connecting", "closing"].includes(serial.state);
+  const active = connected || isDemo;
+  $("connect").disabled = busy;
+  $("connect").innerHTML = `${icon("plug")} ${connected ? "断开连接" : busy ? { selecting: "等待选择…", connecting: "正在连接…", closing: "正在断开…" }[serial.state] : "选择串口并连接"}`;
+  $("connect").classList.toggle("disconnect", connected);
+  $("connection-status").className = `status-pill ${active ? "connected" : ""} ${isDemo ? "demo-status" : ""}`;
+  $("connection-status").innerHTML = `<span class="tiny-dot"></span> ${isDemo ? "演示模式" : connected ? "已连接" : busy ? "连接处理中" : "未连接"}`;
+  if (isDemo) $("device-name").textContent = "ESP32-S3 · 模拟设备";
+  else if (!connected) $("device-name").textContent = "尚未连接设备";
+  $("device-description").textContent = isDemo ? `模拟 ESP-IDF 数据流 · ${demoRate.toLocaleString()} 行/秒 · 不连接真实设备` : connected ? `${preferences.serial.baudRate} bps · UTF-8 · 日志仅保存在当前页面` : "通过 USB 连接 ESP32，然后选择串口";
+  for (const id of ["baud", "data-bits", "stop-bits", "parity", "flow"]) $(id).disabled = serial.state !== "idle" || isDemo;
+  $("demo").disabled = busy;
+  $("demo").innerHTML = `${icon(isDemo ? "close" : "play")} ${isDemo ? "退出演示" : "体验演示"}`;
+  $("mode-badge").textContent = isDemo ? "DEMO" : "LIVE";
+  $("mode-badge").classList.toggle("demo-badge", isDemo);
+  $("live-dot").classList.toggle("accent", active);
+  $("capture-dot").classList.toggle("accent", active);
+  $("capture-status").textContent = isDemo ? "演示数据接收中" : connected ? "正在接收" : "等待连接";
+  $("footer-state").textContent = isDemo ? "演示运行中" : connected ? "串口已连接" : "工作台就绪";
+  $("command").disabled = !active || sending;
+  $("send").disabled = !active || sending;
+  $("send-status").textContent = isDemo ? "演示模式：命令不会发送到设备" : connected ? "发送完成仅表示串口写入完成" : "连接设备后可发送命令";
+}
+function clearLogs() {
+  buffer.clear();
+  decoder.reset();
+  receivedBytes = 0;
+  filtered = [];
+  dirty = true;
+  filterDirty = true;
+  view.update([], void 0, query, preferences.timestamps);
+}
+async function connect() {
+  if (serial.state === "connected") {
+    await serial.disconnect();
+    return;
+  }
+  if (serial.state !== "idle") return;
+  if (!window.isSecureContext || !("serial" in navigator)) {
+    notify("当前环境不支持 Web Serial。请使用桌面 Chrome / Edge，打开独立版 HTML，或通过 localhost / HTTPS 访问。");
+    return;
+  }
+  const options = readOptions();
+  if (!options) return;
+  if (isDemo) {
+    stopDemo();
+    clearLogs();
+  }
+  preferences.serial = options;
+  savePreferences(preferences);
+  await serial.connect(options);
+}
+$("connect").onclick = () => {
+  void connect();
+};
+$("retry").onclick = () => {
+  void connect();
+};
+$("dismiss-notice").onclick = () => {
+  $("notice").hidden = true;
+};
+const demoMessages = [
+  ["I", "app_main", "应用已启动，开始采集传感器数据"],
+  ["I", "wifi", "connected to AP, channel 6, RSSI: -42 dBm"],
+  ["D", "sensor", "temperature=24.6°C  humidity=58.2%  pressure=1013 hPa"],
+  ["I", "mqtt", "消息已发布 → devices/esp32/telemetry"],
+  ["I", "heap", "Free heap: 238,416 bytes · minimum: 224,080 bytes"],
+  ["D", "gpio", "GPIO[2] output: HIGH"],
+  ["W", "wifi", "信号波动，准备重试连接 (attempt 1/3)"],
+  ["I", "sensor", "采样完成 · 12 samples · elapsed=24ms"],
+  ["V", "i2c", "read addr=0x76 register=0xF7 bytes=8"],
+  ["E", "mqtt", "Publish timeout (5000ms), scheduling retry"],
+  ["I", "mqtt", "连接已恢复，继续发送缓存数据"],
+  ["I", "app_main", "Heartbeat · device is healthy"]
+];
+function demoTick() {
+  const lines = [];
+  for (let i = 0; i < Math.max(1, demoRate / 10); i++) {
+    const [level, tag, message] = demoMessages[demoSequence++ % demoMessages.length];
+    lines.push(`${level} (${Math.floor(performance.now() - demoStarted)}) ${tag}: ${message}`);
+  }
+  receive(new TextEncoder().encode(lines.join("\r\n") + "\r\n"));
+}
+function stopDemo() {
+  clearInterval(demoTimer);
+  demoTimer = void 0;
+  isDemo = false;
+  decoder.flush();
+  updateConnection();
+}
+async function toggleDemo() {
+  if (isDemo) {
+    stopDemo();
+    clearLogs();
+    return;
+  }
+  await serial.disconnect();
+  clearLogs();
+  selectedTags.clear();
+  filterDirty = true;
+  $("notice").hidden = true;
+  isDemo = true;
+  demoSequence = 0;
+  demoStarted = performance.now();
+  demoRate = 4;
+  appendSystem("── 演示模式 · 以下为模拟日志，不来自真实设备 ──");
+  receive(new TextEncoder().encode("ESP-ROM:esp32s3-20210327\r\nI (24) boot: ESP-IDF v5.4 · 2nd stage bootloader\r\nI (42) cpu_start: Multicore app\r\n"));
+  for (let i = 0; i < 12; i++) demoTick();
+  demoTimer = setInterval(demoTick, 250);
+  view.setFollowing(true);
+  updateConnection();
+}
+$("demo").onclick = () => {
+  void toggleDemo();
+};
+for (const input of document.querySelectorAll("[data-level]")) input.onchange = () => {
+  const level = input.dataset.level;
+  if (input.checked) selectedLevels.add(level);
+  else selectedLevels.delete(level);
+  filterDirty = true;
+};
+$("all-levels").onclick = () => {
+  selectedLevels = new Set(LEVELS);
+  for (const input of document.querySelectorAll("[data-level]")) input.checked = true;
+  filterDirty = true;
+};
+$("reset-tags").onclick = () => {
+  selectedTags.clear();
+  lastTagSignature = "";
+  filterDirty = true;
+};
+$("search").addEventListener("input", () => {
+  query = $("search").value;
+  filterDirty = true;
+});
+$("reset-filters").onclick = () => {
+  $("all-levels").click();
+  $("reset-tags").click();
+  $("search").value = "";
+  query = "";
+  filterDirty = true;
+};
+$("timestamps").onchange = () => {
+  preferences.timestamps = $("timestamps").checked;
+  savePreferences(preferences);
+  dirty = true;
+};
+$("pause").onclick = () => view.setFollowing(!view.following);
+$("bottom").onclick = () => view.setFollowing(true);
+$("clear").onclick = () => {
+  clearLogs();
+  toast("日志已清空，连接状态不变");
+};
+function currentEntries(all = false) {
+  const entries = buffer.all();
+  return all ? entries : entries.filter((e) => matches(e, { levels: selectedLevels, tags: selectedTags, query }));
+}
+async function copyText(text) {
+  if (!text) {
+    toast("暂无可复制的日志");
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("日志已复制");
+  } catch {
+    notify("剪贴板访问失败。请允许剪贴板权限，或使用导出功能保存日志。");
+  }
+}
+$("copy").onclick = () => {
+  void copyText(exportLogs(currentEntries(), preferences.timestamps));
+};
+function download(all) {
+  const entries = currentEntries(all);
+  if (!entries.length) {
+    toast("暂无可导出的日志");
+    return;
+  }
+  const blob = new Blob([exportLogs(entries, preferences.timestamps)], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob), link = document.createElement("a");
+  link.href = url;
+  link.download = `esp32-${isDemo ? "demo-" : ""}${all ? "all" : "filtered"}-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}.log`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1e3);
+  $("export-options").hidden = true;
+  $("export-toggle").setAttribute("aria-expanded", "false");
+  toast(`已导出 ${entries.length.toLocaleString()} 条缓存日志`);
+}
+$("export-toggle").onclick = () => {
+  $("export-options").hidden = !$("export-options").hidden;
+  $("export-toggle").setAttribute("aria-expanded", String(!$("export-options").hidden));
+};
+$("export-all").onclick = () => download(true);
+$("export-filtered").onclick = () => download(false);
+document.addEventListener("click", (event) => {
+  if (!event.target.closest(".export-menu")) {
+    $("export-options").hidden = true;
+    $("export-toggle").setAttribute("aria-expanded", "false");
+  }
+});
+$("ending").onchange = () => {
+  preferences.ending = $("ending").value;
+  savePreferences(preferences);
+};
+$("command-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const input = $("command"), text = input.value;
+  if (!text || sending || !isDemo && serial.state !== "connected") return;
+  sending = true;
+  updateConnection();
+  const success = isDemo || await serial.send(encodeCommand(text, preferences.ending));
+  if (success) {
+    appendSystem(`${isDemo ? "[演示命令]" : "[已写入串口]"} ${text}`, "tx");
+    if (history[history.length - 1] !== text) history.push(text);
+    if (history.length > 100) history.shift();
+    historyIndex = history.length;
+    historyDraft = "";
+    input.value = "";
+  }
+  sending = false;
+  updateConnection();
+  $("send-status").textContent = success ? isDemo ? "演示命令已记录，未发送到设备" : "已写入串口；设备是否执行请查看响应" : "发送失败，请检查连接后重试";
+  input.focus();
+};
+$("command").addEventListener("keydown", (event) => {
+  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+  event.preventDefault();
+  const input = $("command");
+  if (historyIndex === history.length) historyDraft = input.value;
+  historyIndex = Math.max(0, Math.min(history.length, historyIndex + (event.key === "ArrowUp" ? -1 : 1)));
+  input.value = history[historyIndex] ?? historyDraft;
+});
+$("help-button").onclick = () => $("help-dialog").showModal();
+$("close-help").onclick = () => $("help-dialog").close();
+document.addEventListener("keydown", (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    $("search").focus();
+  }
+  if (event.key === "Escape") {
+    $("export-options").hidden = true;
+    $("export-toggle").setAttribute("aria-expanded", "false");
+  }
+});
+function updateTags() {
+  const tags = [.../* @__PURE__ */ new Set([...buffer.tags.keys(), ...selectedTags])].sort();
+  const signature = `${tags.join("\0")}|${[...selectedTags].join("\0")}`;
+  if (signature === lastTagSignature) return;
+  lastTagSignature = signature;
+  const list = $("tag-list");
+  list.replaceChildren();
+  if (!tags.length) {
+    const hint = document.createElement("p");
+    hint.className = "muted small";
+    hint.textContent = "接收日志后自动识别标签";
+    list.append(hint);
+    return;
+  }
+  const all = document.createElement("button");
+  all.className = `tag-chip ${selectedTags.size ? "" : "selected"}`;
+  all.textContent = "全部标签";
+  all.onclick = () => $("reset-tags").click();
+  list.append(all);
+  for (const tag of tags) {
+    const button = document.createElement("button");
+    button.className = `tag-chip ${selectedTags.has(tag) ? "selected" : ""}`;
+    button.textContent = tag;
+    button.title = tag;
+    button.setAttribute("aria-pressed", String(selectedTags.has(tag)));
+    button.onclick = () => {
+      if (selectedTags.has(tag)) selectedTags.delete(tag);
+      else selectedTags.add(tag);
+      filterDirty = true;
+    };
+    list.append(button);
+  }
+}
+function formatBytes(value) {
+  return value < 1024 ? `${value} B` : value < 1024 * 1024 ? `${(value / 1024).toFixed(1)} KiB` : `${(value / 1024 / 1024).toFixed(2)} MiB`;
+}
+function refresh() {
+  if (!dirty && !filterDirty) return;
+  const filter = { levels: selectedLevels, tags: selectedTags, query };
+  filtered = buffer.all().filter((entry) => matches(entry, filter));
+  const partial = decoder.partial ? parseLog(decoder.partial, nextId) : void 0;
+  view.update(filtered, partial && matches(partial, filter) ? partial : void 0, query, preferences.timestamps);
+  $("empty-state").hidden = buffer.size > 0 || !!partial || isDemo || serial.state === "connected";
+  $("no-results").hidden = !(buffer.size > 0 && !filtered.length && !(partial && matches(partial, filter)));
+  $("match-summary").textContent = `${filtered.length.toLocaleString()} 条日志`;
+  $("received-bytes").textContent = formatBytes(receivedBytes);
+  $("cached-lines").textContent = buffer.size.toLocaleString();
+  $("matched-lines").textContent = filtered.length.toLocaleString();
+  $("dropped-lines").textContent = buffer.dropped.toLocaleString();
+  $("buffer-usage").textContent = `${buffer.size.toLocaleString()} / 50,000 行`;
+  $("new-lines").textContent = nextId > pausedAtId ? `+${(nextId - pausedAtId).toLocaleString()}` : "";
+  for (const level of LEVELS) $(`count-${level}`).textContent = (buffer.counts.get(level) ?? 0).toLocaleString();
+  updateTags();
+  dirty = false;
+  filterDirty = false;
+}
+setInterval(refresh, 100);
+updateConfig();
+updateConnection();
+refresh();
+if (!window.isSecureContext || !("serial" in navigator)) notify("当前浏览器不支持串口连接。请使用桌面 Chrome / Edge 打开独立版 HTML，或访问 localhost / HTTPS；你仍可体验演示。");
+
+})();
+</script>
+</body>
+</html>
