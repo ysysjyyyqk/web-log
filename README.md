@@ -31,6 +31,20 @@ JS、CSS、图标全部内嵌在 HTML 中，没有外部脚本、字体或 CDN �
 
 代码仓库：https://gitee.com/XFKJ525/web-log
 
-网页可部署至腾讯云 EdgeOne Makers，选择普通静态网站，不需要安装依赖或运行 Node 服务。公网访问使用 HTTPS；浏览器连接的是访问者本机的串口，日志仍在本地处理。离线时继续双击本地 HTML 使用。
+网页已部署至腾讯云 EdgeOne Makers，项目名 `web-log`，自动跟随 Gitee 的 `master` 分支更新。普通静态网站无需安装依赖或运行 Node 服务。公网访问使用 HTTPS；浏览器连接的是访问者本机的串口，日志仍在本地处理。离线时继续双击本地 HTML 使用。
+
+部署控制台：https://console.cloud.tencent.com/edgeone/makers/project/makers-rnztbprlkbv5/index
+
+目前使用平台临时预览地址。点击控制台的“预览”获取有效链接；链接过期后重新获取。尚未绑定长期域名。
+
+本地修改后同步：
+
+```sh
+git add index.html README.md .gitignore
+git commit -m "更新串口日志工具"
+git push
+```
+
+如在其他电脑或网页端也修改过仓库，先在本地工作区干净时执行 `git pull --ff-only`。只有提交并推送到 Gitee 的修改才会发布，单纯保存本地 HTML 不会自动上传。
 
 2026-10-11：已验证 HTML 单独复制、浏览器断网后的显示、演示、筛选、导出、字号/超时保存及模拟串口读写；HTTP 网络请求为 0，无页面脚本错误。真实 ESP32 收发仍需连接硬件验证。
