@@ -194,18 +194,27 @@ class LogBuffer {
     this.revision++;
   }
 }
-// Bound a continuous stream without inventing extra frame boundaries.
+// Find line-start headers in the wire bytes. One latin1 code unit per byte keeps
+// match offsets exact even when a UTF-8 character straddles two serial reads.
 class IdleFrameDecoder {
   constructor(onFrame, idleTimeoutMs, maxBytes = 2 * 1024 * 1024) {
     this.onFrame = onFrame;
     this.maxBytes = maxBytes;
     this.setIdleTimeout(idleTimeoutMs);
   }
+  wire = new TextDecoder("windows-1252");
+  header = /^(?:\x1b\[[0-9;]*m)*[EWIDV][ \t]+\(\d+(?::\d{2})*(?:\.\d+)?\)[ \t]+[^:\s\x1b][^:\r\n\x1b]{0,127}:/gm;
   decoder = new TextDecoder();
   pending = "";
+  probe = new Uint8Array();
+  atLineStart = true;
   byteCount = 0;
   lastReceivedAt = 0;
   timer;
+  jsonStart = false;
+  depth = 0;
+  quoted = false;
+  escaped = false;
   setIdleTimeout(ms) {
     if (!Number.isInteger(ms) || ms < 1 || ms > 5000) throw new RangeError("Idle timeout must be 1–5000 ms");
     this.idleTimeoutMs = ms;
@@ -214,32 +223,92 @@ class IdleFrameDecoder {
   push(bytes) {
     if (!bytes.byteLength) return;
     const now = performance.now();
-    if (this.byteCount && now - this.lastReceivedAt >= this.idleTimeoutMs) this.flush();
+    if ((this.byteCount || this.probe.length) && now - this.lastReceivedAt >= this.idleTimeoutMs) this.finishIdle();
     this.lastReceivedAt = now;
-    const remaining = Math.max(0, this.maxBytes - this.byteCount);
-    this.byteCount += bytes.byteLength;
-    if (remaining) this.pending += this.decoder.decode(bytes.subarray(0, remaining), { stream: true });
+    if (this.probe.length) {
+      const joined = new Uint8Array(this.probe.length + bytes.length);
+      joined.set(this.probe);
+      joined.set(bytes, this.probe.length);
+      this.probe = new Uint8Array();
+      bytes = joined;
+    }
+    const wire = this.wire.decode(bytes);
+    let from = 0;
+    // Process every complete header now, even if the device never goes idle.
+    for (const match of wire.matchAll(this.header)) {
+      if (match.index === 0 && !this.atLineStart) continue;
+      this.append(bytes.subarray(from, match.index));
+      this.finishFrame();
+      from = match.index + match[0].length;
+      this.append(bytes.subarray(match.index, from));
+      this.jsonStart = true;
+    }
+    const lastLine = Math.max(wire.lastIndexOf("\r"), wire.lastIndexOf("\n")) + 1;
+    let end = bytes.length;
+    if (lastLine >= from && (lastLine > 0 || this.atLineStart) && end - lastLine <= 512 &&
+        /^(?:[EWIDV](?:[ \t]|$)|\x1b)/.test(wire.slice(lastLine))) {
+      // The tag or ANSI prefix may finish in the next read.
+      this.probe = bytes.slice(lastLine);
+      end = lastLine;
+    }
+    this.append(bytes.subarray(from, end));
+    if (end) this.atLineStart = bytes[end - 1] === 10 || bytes[end - 1] === 13;
     this.scheduleIdle();
+  }
+  append(bytes) {
+    if (!bytes.length) return;
+    const remaining = Math.max(0, this.maxBytes - this.byteCount);
+    this.byteCount += bytes.length;
+    if (remaining) this.pending += this.decoder.decode(bytes.subarray(0, remaining), { stream: true });
+    // A quiet period inside an ESP-IDF JSON payload is not its end.
+    if (!this.jsonStart && !this.depth) return;
+    for (const byte of bytes) {
+      if (this.jsonStart) {
+        if ([9, 10, 13, 32].includes(byte)) continue;
+        this.jsonStart = false;
+        if (byte !== 123 && byte !== 91) return;
+      }
+      if (this.quoted) {
+        if (this.escaped) this.escaped = false;
+        else if (byte === 92) this.escaped = true;
+        else if (byte === 34) this.quoted = false;
+      } else if (byte === 34) this.quoted = true;
+      else if (byte === 123 || byte === 91) this.depth++;
+      else if (byte === 125 || byte === 93) {
+        if (--this.depth <= 0) return;
+      }
+    }
   }
   scheduleIdle() {
     clearTimeout(this.timer);
-    if (!this.byteCount) return;
+    if (!this.byteCount && !this.probe.length) return;
     const remaining = this.idleTimeoutMs - (performance.now() - this.lastReceivedAt);
-    if (remaining <= 0) this.flush();
+    if (remaining <= 0) this.finishIdle();
     else this.timer = setTimeout(() => this.scheduleIdle(), Math.ceil(remaining));
   }
-  flush() {
-    if (this.byteCount) {
-      const omitted = Math.max(0, this.byteCount - this.maxBytes);
-      this.onFrame(this.pending + this.decoder.decode(), omitted);
-    }
+  finishIdle() {
+    if (this.depth > 0) return;
+    this.flush();
+  }
+  finishFrame() {
+    if (this.byteCount) this.onFrame(this.pending + this.decoder.decode(), Math.max(0, this.byteCount - this.maxBytes));
     this.reset();
+  }
+  flush() {
+    this.append(this.probe);
+    this.finishFrame();
   }
   reset() {
     clearTimeout(this.timer);
     this.decoder = new TextDecoder();
     this.pending = "";
+    this.probe = new Uint8Array();
+    this.atLineStart = true;
     this.byteCount = 0;
+    this.depth = 0;
+    this.jsonStart = false;
+    this.quoted = false;
+    this.escaped = false;
   }
 }
 function serialError(error) {
@@ -581,7 +650,7 @@ $("app").innerHTML = `<div class="workspace">
         <label class="setting">空闲分帧超时<div class="unit-input"><input id="idle-timeout" type="number" min="1" max="5000" step="1" required aria-label="空闲分帧超时" aria-describedby="framing-hint"/><span>ms</span></div></label>
       </div>
       <datalist id="baud-rates">${[9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 2e6].map((v) => `<option value="${v}"></option>`).join("")}</datalist>
-      <p id="framing-hint" class="hint">仅空闲超时分帧。帧内保留回车和换行。</p>
+      <p id="framing-hint" class="hint">自动识别行首 ESP-IDF 日志头；普通输出按空闲超时收帧。</p>
       <details id="advanced"><summary>高级串口参数 ${icon("chevron")}</summary><div class="settings-grid advanced-grid">
         <label class="setting">数据位<select id="data-bits"><option>8</option><option>7</option></select></label>
         <label class="setting">停止位<select id="stop-bits"><option>1</option><option>2</option></select></label>
@@ -635,7 +704,7 @@ $("app").innerHTML = `<div class="workspace">
   <div class="frame-actions"><button id="frame-format" class="button secondary" aria-pressed="false">格式化 JSON</button><button id="frame-copy" class="button secondary">复制原文</button><span id="frame-overflow"></span></div>
   <pre id="frame-text" tabindex="0" aria-label="帧内容"></pre>
 </dialog>
-<dialog id="help-dialog"><div class="dialog-heading"><h2>开始使用 ESP Log</h2><button id="close-help" class="icon-button" aria-label="关闭说明">${icon("close")}</button></div><ol><li>使用数据线将 ESP32 连接到电脑。</li><li>在桌面 Chrome / Edge 打开本页，设置与固件一致的波特率。</li><li>点击“选择串口并连接”，在浏览器弹窗中授权设备。</li><li>左侧设置显示、筛选、导出和发送命令；右侧全屏高显示日志。</li></ol><p>日志字号支持 10–24 px，调整时行高同步变化并记住设置。点击帧号可看整帧原文及换行，双击日志可复制该帧；批量复制和导出位于左侧。</p><p>串口被占用时，请先关闭其他串口工具。暂停只停止自动滚动，接收继续。缓存超过 50,000 帧或 16 MiB 文本时淘汰最旧日志。</p><p>相邻数据在空闲超时内（默认 20 ms）合为一帧，回车和换行保留在帧内。断开时结算尾帧。单帧最多保留 2 MiB，超限会标明省略字节数。演示与真实连接互斥，切换会清空日志。工具不主动复位设备，文本命令需固件支持。</p><div class="dialog-foot">所有日志留在本机 · 无账号 · 无后端</div></dialog>
+<dialog id="help-dialog"><div class="dialog-heading"><h2>开始使用 ESP Log</h2><button id="close-help" class="icon-button" aria-label="关闭说明">${icon("close")}</button></div><ol><li>使用数据线将 ESP32 连接到电脑。</li><li>在桌面 Chrome / Edge 打开本页，设置与固件一致的波特率。</li><li>点击“选择串口并连接”，在浏览器弹窗中授权设备。</li><li>左侧设置显示、筛选、导出和发送命令；右侧全屏高显示日志。</li></ol><p>日志字号支持 10–24 px，调整时行高同步变化并记住设置。点击帧号可看整帧原文及换行，双击日志可复制该帧；批量复制和导出位于左侧。</p><p>串口被占用时，请先关闭其他串口工具。暂停只停止自动滚动，接收继续。缓存超过 50,000 帧或 16 MiB 文本时淘汰最旧日志。</p><p>新的 ESP-IDF 日志头另起一帧，其余输出按空闲超时（默认 20 ms）收帧。帧内保留回车和换行。日志头后的多行 JSON 尚未闭合时继续接收，完整后按日志头或超时收帧。断开时结算尾帧。单帧最多保留 2 MiB，超限会标明省略字节数。演示与真实连接互斥，切换会清空日志。工具不主动复位设备，文本命令需固件支持。</p><div class="dialog-foot">所有日志留在本机 · 无账号 · 无后端</div></dialog>
 `;
 const configGroups = [...document.querySelectorAll(".config-group")];
 for (const group of configGroups) {
@@ -900,10 +969,16 @@ const demoMessages = [
   ["I", "app_main", "Heartbeat · device is healthy"]
 ];
 function demoTick() {
-  const [level, tag, message] = demoMessages[demoSequence++ % demoMessages.length];
-  const bytes = new TextEncoder().encode(`${level} (${Math.floor(performance.now() - demoStarted)}) ${tag}: ${message}\r\n`);
-  receive(bytes);
-  demoTimer = setTimeout(demoTick, Math.max(250, preferences.idleTimeoutMs + 30));
+  const elapsed = Math.floor(performance.now() - demoStarted);
+  function nextMessage() {
+    const [level, tag, message] = demoMessages[demoSequence++ % demoMessages.length];
+    return `${level} (${elapsed}) ${tag}: ${message}\r\n`;
+  }
+  // The first two messages share a single read: there is no idle boundary.
+  const pair = demoSequence % demoMessages.length === 0;
+  const text = nextMessage() + (pair ? nextMessage() : "");
+  receive(new TextEncoder().encode(text));
+  demoTimer = setTimeout(demoTick, Math.max(pair ? 1800 : 250, preferences.idleTimeoutMs + 30));
 }
 function stopDemo() {
   clearTimeout(demoTimer);
@@ -926,7 +1001,7 @@ async function toggleDemo() {
   isDemo = true;
   demoSequence = 0;
   demoStarted = performance.now();
-  appendSystem("── 演示模式 · 以下为模拟日志，不来自真实设备 ──");
+  appendSystem("── 模拟串口 · 首批同时发送 telemetry 多行 JSON 和 wifi 警告 ──");
   demoTick();
   view.setFollowing(true);
   updateConnection();
