@@ -49,14 +49,19 @@ button.line-number { background: none; border: 0; color: #859aa9; font: inherit;
 button.line-number:hover, .read-frame:hover { color: var(--accent); text-decoration: underline; }
 .read-frame { padding: 0 5px; margin-right: 6px; background: #233038; border: 0; border-radius: 3px; color: #b9d2df; font: inherit; }
 .log-row.level-W, .log-row.level-E { box-shadow: inset 2px 0 var(--level-color); }
-#frame-dialog { width: min(850px, 94vw); max-width: none; padding: 16px; }
-#frame-dialog[open] { display: flex; flex-direction: column; max-height: 86dvh; }
-.frame-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#frame-detail {
+  position: absolute; padding: 8px 12px; border-block: 1px solid var(--line);
+  border-left: 2px solid var(--accent); background: #192127;
+}
+.log-row.expanded { background: #233038; margin-bottom: var(--detail-height); }
+.log-viewport { overflow-anchor: none; }
+.frame-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.frame-actions .button { min-height: 26px; padding: 3px 8px; }
 #frame-overflow { color: #e6bc70; font-size: 12px; }
 #frame-text {
-  overflow: auto; min-height: 2em; margin: 12px 0 0; padding: 14px; border-radius: 5px;
-  white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; background: #11171c;
-  font: var(--frame-font-size, 13px)/1.65 var(--mono); color: #d3dfe8;
+  overflow: auto; max-height: min(36dvh, 320px); margin: 6px 0 0; padding: 5px 2px;
+  white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4;
+  font: var(--log-font-size, 12px)/1.6 var(--mono); color: #d3dfe8;
 }
 @media (max-width: 720px) { .reader-hint { display: none; } .reader-bar { padding: 6px; } }
 </style>
@@ -477,7 +482,8 @@ class VirtualLogView {
     this.copy = copy;
     this.spacer.className = "log-spacer";
     this.rows.className = "log-rows";
-    this.spacer.append(this.rows);
+    this.detail = viewport.querySelector("#frame-detail");
+    this.spacer.append(this.rows, this.detail);
     viewport.append(this.spacer);
     viewport.addEventListener("scroll", () => {
       if (viewport.scrollTop < this.lastScrollTop - 2 && this.following) this.setFollowing(false);
@@ -495,6 +501,9 @@ class VirtualLogView {
   viewport;
   onFollow;
   copy;
+  expanded = null;
+  expandedIndex = -1;
+  detailHeight = 0;
   records = [];
   partial;
   query = "";
@@ -509,19 +518,85 @@ class VirtualLogView {
   get rowHeight() {
     return Math.ceil(this.fontSize * 1.6);
   }
+  rowTop(index) {
+    const belowDetail = this.expanded && index > this.expandedIndex;
+    return index * this.rowHeight + (belowDetail ? this.detailHeight : 0);
+  }
+  rowAt(y) {
+    if (this.expanded) {
+      const detailTop = (this.expandedIndex + 1) * this.rowHeight;
+      if (y >= detailTop && y < detailTop + this.detailHeight) return this.expandedIndex;
+      if (y >= detailTop + this.detailHeight) y -= this.detailHeight;
+    }
+    return Math.floor(y / this.rowHeight);
+  }
+  layout() {
+    if (this.expanded) {
+      this.detail.style.width = this.viewport.clientWidth + "px";
+      this.detail.style.top = (this.expandedIndex + 1) * this.rowHeight + "px";
+      this.detailHeight = this.detail.offsetHeight;
+      this.spacer.style.setProperty("--detail-height", this.detailHeight + "px");
+    }
+    this.spacer.style.height = this.rowTop(this.records.length + (this.partial ? 1 : 0)) + "px";
+  }
+  clearDetail() {
+    this.expanded = null;
+    this.expandedIndex = -1;
+    this.detailHeight = 0;
+    this.detail.hidden = true;
+    $("frame-text").textContent = "";
+    this.formatted = null;
+  }
+  toggleDetail(entry, control = "line-number") {
+    const index = this.records.indexOf(entry);
+    if (index < 0) return;
+    const offset = this.rowTop(index) - this.viewport.scrollTop;
+    this.setFollowing(false);
+    if (this.expanded === entry) {
+      this.clearDetail();
+    } else {
+      this.expanded = entry;
+      this.expandedIndex = index;
+      this.formatted = entry.omittedBytes ? null : formattedJson(entry.message);
+      this.detail.setAttribute("aria-label", `第 ${entry.id} 帧全文`);
+      $("frame-overflow").textContent = entry.omittedBytes ? `超出单帧上限，省略 ${entry.omittedBytes} 字节` : "";
+      $("frame-format").hidden = this.formatted === null;
+      $("frame-format").textContent = "格式化 JSON";
+      $("frame-format").setAttribute("aria-pressed", "false");
+      $("frame-text").textContent = entry.raw;
+      this.detail.hidden = false;
+      $("frame-text").scrollTop = 0;
+    }
+    this.layout();
+    // Keep the selected frame and, when space permits, its neighbours in view.
+    const room = Math.max(this.rowHeight, this.viewport.clientHeight - this.detailHeight - 2 * this.rowHeight);
+    this.viewport.scrollTop = this.rowTop(index) - Math.max(0, Math.min(offset, room));
+    this.lastScrollTop = this.viewport.scrollTop;
+    this.render();
+    this.rows.querySelector(`[data-id="${entry.id}"] .${control}`)?.focus({ preventScroll: true });
+  }
+  bindDisclosure(button, entry) {
+    const expanded = this.expanded === entry;
+    button.setAttribute("aria-expanded", String(expanded));
+    button.setAttribute("aria-controls", "frame-detail");
+    button.title = `${expanded ? "收起" : "展开"}第 ${entry.id} 帧全文`;
+    button.setAttribute("aria-label", button.title);
+    button.onclick = () => this.toggleDetail(entry, button.className);
+  }
   setFontSize(size) {
     if (!Number.isInteger(size) || size < 10 || size > 24) return;
-    const topRow = this.viewport.scrollTop / this.rowHeight;
+    const topRow = this.rowAt(this.viewport.scrollTop);
+    const offset = this.viewport.scrollTop - this.rowTop(topRow);
     this.fontSize = size;
     this.viewport.style.setProperty("--log-font-size", `${size}px`);
     this.viewport.style.setProperty("--log-row-height", `${this.rowHeight}px`);
     this.width = 0;
     this.lastSignature = "";
     this.spacer.style.minWidth = "";
-    this.spacer.style.height = `${(this.records.length + (this.partial ? 1 : 0)) * this.rowHeight}px`;
+    this.layout();
     if (this.following) this.bottom();
     else {
-      this.viewport.scrollTop = topRow * this.rowHeight;
+      this.viewport.scrollTop = this.rowTop(topRow) + offset;
       this.lastScrollTop = this.viewport.scrollTop;
       this.render();
     }
@@ -541,16 +616,22 @@ class VirtualLogView {
     this.render();
   }
   update(records, partial, query2, timestamp) {
-    const oldTop = this.records[Math.floor(this.viewport.scrollTop / this.rowHeight)]?.id;
+    const topIndex = this.rowAt(this.viewport.scrollTop);
+    const oldTop = this.records[topIndex]?.id;
+    const offset = this.viewport.scrollTop - this.rowTop(topIndex);
     const oldFirst = this.records[0]?.id;
     this.records = records;
     this.partial = partial;
     this.query = query2;
     this.timestamp = timestamp;
-    this.spacer.style.height = `${(records.length + (partial ? 1 : 0)) * this.rowHeight}px`;
-    if (!this.following && oldTop !== void 0 && oldFirst !== records[0]?.id) {
+    if (this.expanded && records[this.expandedIndex] !== this.expanded) {
+      this.expandedIndex = records.indexOf(this.expanded);
+      if (this.expandedIndex < 0) this.clearDetail();
+    }
+    this.layout();
+    if (!this.following && oldTop !== void 0 && (oldFirst !== records[0]?.id || records[topIndex]?.id !== oldTop)) {
       const nextIndex = records.findIndex((e) => e.id === oldTop);
-      this.viewport.scrollTop = Math.max(0, nextIndex) * this.rowHeight;
+      this.viewport.scrollTop = nextIndex < 0 ? 0 : this.rowTop(nextIndex) + offset;
       this.lastScrollTop = this.viewport.scrollTop;
     }
     if (!records.length && !partial) {
@@ -562,28 +643,26 @@ class VirtualLogView {
   }
   render() {
     const count = this.records.length + (this.partial ? 1 : 0);
-    const start = Math.max(0, Math.floor(this.viewport.scrollTop / this.rowHeight) - 6);
+    const start = Math.max(0, this.rowAt(this.viewport.scrollTop) - 6);
     const end = Math.min(count, start + Math.ceil(this.viewport.clientHeight / this.rowHeight) + 14);
     const visible = [];
     for (let i = start; i < end; i++) visible.push(this.records[i] ?? this.partial);
-    const signature = `${start}:${visible.map((e) => e.id).join(",")}:${this.partial?.text ?? ""}:${this.query}:${this.timestamp}:${this.fontSize}`;
+    const signature = `${start}:${visible.map((e) => e.id).join(",")}:${this.partial?.text ?? ""}:${this.query}:${this.timestamp}:${this.fontSize}:${this.expanded?.id ?? ""}`;
+    this.rows.style.transform = `translateY(${this.rowTop(start)}px)`;
+    if (this.expanded) this.detail.style.left = this.viewport.scrollLeft + "px";
     if (signature === this.lastSignature) return;
     this.lastSignature = signature;
-    this.rows.style.transform = `translateY(${start * this.rowHeight}px)`;
     const fragment = document.createDocumentFragment();
     for (let i = 0; i < visible.length; i++) {
       const entry = visible[i], isPartial = entry === this.partial;
       const row = document.createElement("div");
       row.className = `log-row level-${entry.level} kind-${entry.kind}${isPartial ? " partial" : ""}${this.timestamp ? "" : " no-time"}`;
+      row.classList.toggle("expanded", entry === this.expanded);
       row.dataset.id = String(entry.id);
       const number = document.createElement(isPartial ? "span" : "button");
       number.className = "line-number";
       number.textContent = isPartial ? "…" : String(entry.id);
-      if (!isPartial) {
-        number.title = `查看第 ${entry.id} 帧全文`;
-        number.setAttribute("aria-label", number.title);
-        number.onclick = () => openFrame(entry);
-      }
+      if (!isPartial) this.bindDisclosure(number, entry);
       const time = document.createElement("span");
       time.className = "log-time";
       time.textContent = timeLabel(entry.receivedAt);
@@ -601,9 +680,8 @@ class VirtualLogView {
       if (needsDetail && !isPartial) {
         const full = document.createElement("button");
         full.className = "read-frame";
-        full.textContent = "全文";
-        full.title = "查看换行、缩进和完整内容";
-        full.onclick = () => openFrame(entry);
+        full.textContent = this.expanded === entry ? "收起" : "全文";
+        this.bindDisclosure(full, entry);
         body.append(full);
       }
       const excerpt = preview.slice(0, 180).replace(/[\r\n]+[ \t]*/g, " ↵ ");
@@ -622,7 +700,12 @@ class VirtualLogView {
       this.width = Math.max(this.width, Math.ceil((cells + (this.timestamp ? 38 : 25)) * this.fontSize * 0.68) + 32);
     }
     this.spacer.style.minWidth = `${this.width}px`;
+    const focused = document.activeElement;
+    const focusedRow = this.rows.contains(focused) ? focused.closest(".log-row") : null;
     this.rows.replaceChildren(fragment);
+    if (focusedRow && focused.matches("button")) {
+      this.rows.querySelector(`[data-id="${focusedRow.dataset.id}"] .${focused.className}`)?.focus({ preventScroll: true });
+    }
   }
 }
 const $ = (id) => document.getElementById(id);
@@ -697,14 +780,14 @@ $("app").innerHTML = `<div class="workspace">
 </aside>
 <main class="main-panel" aria-label="日志显示区">
   <header class="reader-bar"><strong>接收日志</strong><span class="reader-hint">点击帧号查看全文</span><button id="reader-follow" class="button secondary">暂停滚动</button></header>
-  <div id="log-viewport" class="log-viewport" tabindex="0" aria-label="日志列表"></div></main>
-</div>
-<dialog id="frame-dialog" aria-labelledby="frame-title">
-  <div class="dialog-heading"><h2 id="frame-title">帧详情</h2><button id="frame-close" class="icon-button" aria-label="关闭帧详情">${icon("close")}</button></div>
-  <div class="frame-actions"><button id="frame-format" class="button secondary" aria-pressed="false">格式化 JSON</button><button id="frame-copy" class="button secondary">复制原文</button><span id="frame-overflow"></span></div>
-  <pre id="frame-text" tabindex="0" aria-label="帧内容"></pre>
-</dialog>
-<dialog id="help-dialog"><div class="dialog-heading"><h2>开始使用 ESP Log</h2><button id="close-help" class="icon-button" aria-label="关闭说明">${icon("close")}</button></div><ol><li>使用数据线将 ESP32 连接到电脑。</li><li>在桌面 Chrome / Edge 打开本页，设置与固件一致的波特率。</li><li>点击“选择串口并连接”，在浏览器弹窗中授权设备。</li><li>左侧设置显示、筛选、导出和发送命令；右侧全屏高显示日志。</li></ol><p>日志字号支持 10–24 px，调整时行高同步变化并记住设置。点击帧号可看整帧原文及换行，双击日志可复制该帧；批量复制和导出位于左侧。</p><p>串口被占用时，请先关闭其他串口工具。暂停只停止自动滚动，接收继续。缓存超过 50,000 帧或 16 MiB 文本时淘汰最旧日志。</p><p>新的 ESP-IDF 日志头另起一帧，其余输出按空闲超时（默认 20 ms）收帧。帧内保留回车和换行。日志头后的多行 JSON 尚未闭合时继续接收，完整后按日志头或超时收帧。断开时结算尾帧。单帧最多保留 2 MiB，超限会标明省略字节数。演示与真实连接互斥，切换会清空日志。工具不主动复位设备，文本命令需固件支持。</p><div class="dialog-foot">所有日志留在本机 · 无账号 · 无后端</div></dialog>
+  <div id="log-viewport" class="log-viewport" tabindex="0" aria-label="日志列表">
+    <section id="frame-detail" aria-label="日志全文" hidden>
+      <div class="frame-actions"><button id="frame-format" class="button secondary" aria-pressed="false">格式化 JSON</button><button id="frame-copy" class="button secondary">复制原文</button><button id="frame-close" class="button secondary">收起</button><span id="frame-overflow"></span></div>
+      <pre id="frame-text" tabindex="0" aria-label="帧内容"></pre>
+    </section>
+  </div>
+</main></div>
+<dialog id="help-dialog"><div class="dialog-heading"><h2>开始使用 ESP Log</h2><button id="close-help" class="icon-button" aria-label="关闭说明">${icon("close")}</button></div><ol><li>使用数据线将 ESP32 连接到电脑。</li><li>在桌面 Chrome / Edge 打开本页，设置与固件一致的波特率。</li><li>点击“选择串口并连接”，在浏览器弹窗中授权设备。</li><li>左侧设置显示、筛选、导出和发送命令；右侧全屏高显示日志。</li></ol><p>日志字号支持 10–24 px，调整时行高同步变化并记住设置。点击帧号可在该行下方展开原文，再点一次收起，双击日志可复制该帧；批量复制和导出位于左侧。</p><p>串口被占用时，请先关闭其他串口工具。暂停只停止自动滚动，接收继续。缓存超过 50,000 帧或 16 MiB 文本时淘汰最旧日志。</p><p>新的 ESP-IDF 日志头另起一帧，其余输出按空闲超时（默认 20 ms）收帧。帧内保留回车和换行。日志头后的多行 JSON 尚未闭合时继续接收，完整后按日志头或超时收帧。断开时结算尾帧。单帧最多保留 2 MiB，超限会标明省略字节数。演示与真实连接互斥，切换会清空日志。工具不主动复位设备，文本命令需固件支持。</p><div class="dialog-foot">所有日志留在本机 · 无账号 · 无后端</div></dialog>
 `;
 const configGroups = [...document.querySelectorAll(".config-group")];
 for (const group of configGroups) {
@@ -762,34 +845,19 @@ function formattedJson(message) {
   }
   return result.join("");
 }
-let frameSource = "", frameFormatted = null;
-function openFrame(entry) {
-  view.setFollowing(false);
-  frameSource = entry.raw;
-  frameFormatted = entry.omittedBytes ? null : formattedJson(entry.message);
-  $("frame-title").textContent = `第 ${entry.id} 帧 · ${timeLabel(entry.receivedAt)}${entry.tag ? " · " + entry.tag : ""}`;
-  $("frame-overflow").textContent = entry.omittedBytes ? `超出单帧上限，省略 ${entry.omittedBytes} 字节` : "";
-  $("frame-format").hidden = frameFormatted === null;
-  $("frame-format").textContent = "格式化 JSON";
-  $("frame-format").setAttribute("aria-pressed", "false");
-  $("frame-text").textContent = frameSource;
-  $("frame-dialog").style.setProperty("--frame-font-size", preferences.fontSize + "px");
-  $("frame-dialog").showModal();
-  $("frame-text").scrollTop = 0;
-}
 $("frame-format").onclick = () => {
   const showJson = $("frame-format").getAttribute("aria-pressed") === "false";
-  $("frame-text").textContent = showJson ? frameFormatted : frameSource;
+  $("frame-text").textContent = showJson ? view.formatted : view.expanded.raw;
   $("frame-format").textContent = showJson ? "查看原文" : "格式化 JSON";
   $("frame-format").setAttribute("aria-pressed", String(showJson));
   $("frame-text").scrollTop = 0;
+  view.layout();
+  view.render();
 };
-$("frame-copy").onclick = () => copyText(frameSource);
-$("frame-close").onclick = () => $("frame-dialog").close();
-$("frame-dialog").addEventListener("close", () => {
-  frameSource = "";
-  frameFormatted = null;
-  $("frame-text").textContent = "";
+$("frame-copy").onclick = () => copyText(view.expanded.raw);
+$("frame-close").onclick = () => view.toggleDetail(view.expanded);
+$("log-viewport").addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && view.expanded) view.toggleDetail(view.expanded);
 });
 const fontSizeInput = $("font-size");
 function updateFontSize(size) {
