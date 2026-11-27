@@ -1,17 +1,8 @@
-# ESP32 离线串口日志工具
+# ESP32 串口日志工具
 
-**用桌面 Chrome / Edge 打开本目录的 `index.html` 即可。**
-不需要 Node、安装依赖、启动服务或连接互联网。HTML 可以单独复制到其他目录或电脑使用。
+用桌面 Chrome 或 Edge 打开 [串口日志工作台](https://ysysjyyyqk.github.io/web-log/)。连接 ESP32 后，可直接在网页里查看、筛选、导出日志和发送串口命令。没有设备时，点击「体验演示」即可试用。
 
-## 目录
-
-```text
-WEB_LOG/
-├── index.html  唯一运行入口，约 61 KB
-└── README.md   使用说明
-```
-
-JS、CSS、图标全部内嵌在 HTML 中，没有外部脚本、字体或 CDN 依赖。页面策略禁止网络连接；串口授权是访问本机设备的权限，不需要联网登录。
+网页通过浏览器的 Web Serial API 连接访问者电脑上的 USB 串口。串口数据只在当前页面处理。需要离线使用时，下载并打开 `index.html` 即可。
 
 ## 使用
 
@@ -25,26 +16,16 @@ JS、CSS、图标全部内嵌在 HTML 中，没有外部脚本、字体或 CDN �
 
 缓存上限为 50,000 行或 16 MiB 文本，超过后淘汰最旧日志。空闲超时按浏览器观察到的数据到达时间判断，不能替代设备二进制协议的帧头、长度等规则。
 
-## 修改与同步
+## 发布到 GitHub Pages
 
-日常修改可直接编辑 `index.html`，无需构建。
+项目使用原生 HTML、CSS 和 JavaScript，入口为仓库根目录的 `index.html`，无需构建。
 
-代码仓库：https://gitee.com/XFKJ525/web-log
+首次发布时，在仓库 **Settings → Pages → Build and deployment** 中选择 **Deploy from a branch**，分支选择 **main**，目录选择 **/ (root)**，然后保存。部署完成后，点击 **Visit site** 打开网页。
 
-网页已部署至腾讯云 EdgeOne Makers，项目名 `web-log`，自动跟随 Gitee 的 `master` 分支更新。普通静态网站无需安装依赖或运行 Node 服务。公网访问使用 HTTPS；浏览器连接的是访问者本机的串口，日志仍在本地处理。离线时继续双击本地 HTML 使用。
-
-部署控制台：https://console.cloud.tencent.com/edgeone/makers/project/makers-rnztbprlkbv5/index
-
-目前使用平台临时预览地址。点击控制台的“预览”获取有效链接；链接过期后重新获取。尚未绑定长期域名。
-
-本地修改后同步：
+后续修改 `index.html` 后，提交并推送到 GitHub 的 `main` 分支，Pages 会自动发布更新。
 
 ```sh
-git add index.html README.md .gitignore
+git add index.html
 git commit -m "更新串口日志工具"
-git push
+git push origin main
 ```
-
-如在其他电脑或网页端也修改过仓库，先在本地工作区干净时执行 `git pull --ff-only`。只有提交并推送到 Gitee 的修改才会发布，单纯保存本地 HTML 不会自动上传。
-
-2026-10-11：已验证 HTML 单独复制、浏览器断网后的显示、演示、筛选、导出、字号/超时保存及模拟串口读写；HTTP 网络请求为 0，无页面脚本错误。真实 ESP32 收发仍需连接硬件验证。
