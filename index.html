@@ -35,6 +35,30 @@ dialog{background:#1c252d;color:#b7ccda;border:1px solid #495e6d;max-width:520px
 .config-group[open] { padding-bottom: 14px; }
 .group-value { color: #93a5b3; font: 10px var(--mono); }
 .filter-footer { display: flex; justify-content: flex-end; margin-top: 8px; }
+
+.main-panel { display: flex; flex-direction: column; }
+.reader-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+  padding: 8px 14px; border-bottom: 1px solid var(--line); background: #171c21;
+}
+.reader-bar strong { font-size: 13px; }
+.reader-bar .reader-hint { color: #93a5b3; font-size: 11px; }
+.reader-bar .button { margin-left: auto; }
+.log-viewport { position: relative; inset: auto; flex: 1; min-height: 0; }
+button.line-number { background: none; border: 0; color: #859aa9; font: inherit; text-align: right; }
+button.line-number:hover, .read-frame:hover { color: var(--accent); text-decoration: underline; }
+.read-frame { padding: 0 5px; margin-right: 6px; background: #233038; border: 0; border-radius: 3px; color: #b9d2df; font: inherit; }
+.log-row.level-W, .log-row.level-E { box-shadow: inset 2px 0 var(--level-color); }
+#frame-dialog { width: min(850px, 94vw); max-width: none; padding: 16px; }
+#frame-dialog[open] { display: flex; flex-direction: column; max-height: 86dvh; }
+.frame-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#frame-overflow { color: #e6bc70; font-size: 12px; }
+#frame-text {
+  overflow: auto; min-height: 2em; margin: 12px 0 0; padding: 14px; border-radius: 5px;
+  white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; background: #11171c;
+  font: var(--frame-font-size, 13px)/1.65 var(--mono); color: #d3dfe8;
+}
+@media (max-width: 720px) { .reader-hint { display: none; } .reader-bar { padding: 6px; } }
 </style>
   </head>
   <body><div id="app"><p style="padding:24px;color:#c4ed87">正在打开本地串口日志工具。如果此提示一直保留，请用最新版桌面 Chrome 或 Edge 打开，并允许 JavaScript。</p></div>
@@ -68,9 +92,9 @@ const LEVELS = ["E", "W", "I", "D", "V", "U"];
 function stripAnsi(text) {
   return text.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "").replace(/(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g, "").replace(/\x1b[()][A-Z0-9]|\x1b[@-Z\\-_]/g, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
 }
-function parseLog(raw, id, receivedAt = Date.now(), kind = "rx", segmented = false) {
+function parseLog(raw, id, receivedAt = Date.now(), kind = "rx", omittedBytes = 0) {
   const text = stripAnsi(raw);
-  const match = kind === "rx" ? /^\s*([EWIDV])\s+\(([^)]+)\)\s+([^:]+):\s?(.*)$/.exec(text) : null;
+  const match = kind === "rx" ? /^[ \t]*([EWIDV])[ \t]+\(([^)\r\n]+)\)[ \t]+([^:\r\n]+):[ \t]?([\s\S]*)$/.exec(text) : null;
   return {
     id,
     receivedAt,
@@ -81,7 +105,7 @@ function parseLog(raw, id, receivedAt = Date.now(), kind = "rx", segmented = fal
     tag: match?.[3].trim(),
     message: match?.[4] ?? text,
     kind,
-    segmented
+    omittedBytes
   };
 }
 function matches(entry, filter) {
@@ -92,7 +116,12 @@ function timeLabel(time) {
   return `${date.toLocaleTimeString("en-GB", { hour12: false })}.${String(date.getMilliseconds()).padStart(3, "0")}`;
 }
 function exportLogs(entries, timestamp) {
-  return entries.map((e) => `${timestamp ? `[${timeLabel(e.receivedAt)}] ` : ""}${e.text}${e.segmented ? " [长行分段]" : ""}`).join("\n") + (entries.length ? "\n" : "");
+  return entries.map((entry) => {
+    const prefix = timestamp ? `[${timeLabel(entry.receivedAt)}] ` : "";
+    const note = entry.omittedBytes ? ` [超限省略 ${entry.omittedBytes} 字节]` : "";
+    const record = prefix + entry.text + note;
+    return /[\r\n]$/.test(record) ? record : record + "\n";
+  }).join("");
 }
 function encodeCommand(text, ending) {
   return new TextEncoder().encode(text + (ending === "CRLF" ? "\r\n" : ending === "LF" ? "\n" : ""));
@@ -165,98 +194,52 @@ class LogBuffer {
     this.revision++;
   }
 }
-class LineDecoder {
-  constructor(onLine, maxLineBytes = 64 * 1024, idleTimeoutMs = 20) {
-    this.onLine = onLine;
-    this.maxLineBytes = maxLineBytes;
-    this.idleTimeoutMs = idleTimeoutMs;
-    this.validateTimeout(idleTimeoutMs);
+// Bound a continuous stream without inventing extra frame boundaries.
+class IdleFrameDecoder {
+  constructor(onFrame, idleTimeoutMs, maxBytes = 2 * 1024 * 1024) {
+    this.onFrame = onFrame;
+    this.maxBytes = maxBytes;
+    this.setIdleTimeout(idleTimeoutMs);
   }
-  onLine;
-  maxLineBytes;
-  idleTimeoutMs;
-  decoder = new TextDecoder("utf-8");
+  decoder = new TextDecoder();
   pending = "";
-  pendingBytes = 0;
-  afterCR = false;
-  afterIdle = false;
+  byteCount = 0;
+  lastReceivedAt = 0;
   timer;
-  lastReceivedAt;
-  get partial() {
-    return this.pending;
-  }
-  validateTimeout(ms) {
-    if (!Number.isInteger(ms) || ms < 1 || ms > 5e3) throw new RangeError("Idle timeout must be 1–5000 ms");
-  }
   setIdleTimeout(ms) {
-    this.validateTimeout(ms);
+    if (!Number.isInteger(ms) || ms < 1 || ms > 5000) throw new RangeError("Idle timeout must be 1–5000 ms");
     this.idleTimeoutMs = ms;
     this.scheduleIdle();
   }
   push(bytes) {
     if (!bytes.byteLength) return;
     const now = performance.now();
-    if (this.lastReceivedAt !== void 0 && now - this.lastReceivedAt >= this.idleTimeoutMs) this.finishIdle();
+    if (this.byteCount && now - this.lastReceivedAt >= this.idleTimeoutMs) this.flush();
     this.lastReceivedAt = now;
-    this.accept(this.decoder.decode(bytes, { stream: true }));
+    const remaining = Math.max(0, this.maxBytes - this.byteCount);
+    this.byteCount += bytes.byteLength;
+    if (remaining) this.pending += this.decoder.decode(bytes.subarray(0, remaining), { stream: true });
     this.scheduleIdle();
   }
   scheduleIdle() {
     clearTimeout(this.timer);
-    this.timer = void 0;
-    if (!this.pending || this.lastReceivedAt === void 0) return;
+    if (!this.byteCount) return;
     const remaining = this.idleTimeoutMs - (performance.now() - this.lastReceivedAt);
-    if (remaining <= 0) this.finishIdle();
-    else this.timer = setTimeout(() => this.scheduleIdle(), remaining);
-  }
-  finishIdle() {
-    clearTimeout(this.timer);
-    this.timer = void 0;
-    if (this.pending) {
-      this.emit();
-      this.afterIdle = true;
-    }
-  }
-  emit(segmented = false) {
-    this.onLine(this.pending, segmented);
-    this.pending = "";
-    this.pendingBytes = 0;
-  }
-  accept(text) {
-    for (const char of text) {
-      if (char === "\n" && this.afterCR) {
-        this.afterCR = false;
-        continue;
-      }
-      this.afterCR = false;
-      if (char === "\r" || char === "\n") {
-        if (!this.afterIdle || this.pending) this.emit();
-        this.afterIdle = false;
-        this.afterCR = char === "\r";
-        continue;
-      }
-      this.afterIdle = false;
-      const code = char.codePointAt(0);
-      const bytes = code <= 127 ? 1 : code <= 2047 ? 2 : code <= 65535 ? 3 : 4;
-      if (this.pendingBytes + bytes > this.maxLineBytes) this.emit(true);
-      this.pending += char;
-      this.pendingBytes += bytes;
-    }
+    if (remaining <= 0) this.flush();
+    else this.timer = setTimeout(() => this.scheduleIdle(), Math.ceil(remaining));
   }
   flush() {
-    this.accept(this.decoder.decode());
-    if (this.pending) this.emit();
+    if (this.byteCount) {
+      const omitted = Math.max(0, this.byteCount - this.maxBytes);
+      this.onFrame(this.pending + this.decoder.decode(), omitted);
+    }
     this.reset();
   }
   reset() {
     clearTimeout(this.timer);
-    this.timer = void 0;
-    this.lastReceivedAt = void 0;
-    this.decoder = new TextDecoder("utf-8");
+    this.decoder = new TextDecoder();
     this.pending = "";
-    this.pendingBytes = 0;
-    this.afterCR = false;
-    this.afterIdle = false;
+    this.byteCount = 0;
   }
 }
 function serialError(error) {
@@ -475,6 +458,10 @@ class VirtualLogView {
     }
   }
   setFollowing(value) {
+    if (this.following === value) {
+      if (value) this.bottom();
+      return;
+    }
     this.following = value;
     this.onFollow(value);
     if (value) this.bottom();
@@ -520,9 +507,14 @@ class VirtualLogView {
       const row = document.createElement("div");
       row.className = `log-row level-${entry.level} kind-${entry.kind}${isPartial ? " partial" : ""}${this.timestamp ? "" : " no-time"}`;
       row.dataset.id = String(entry.id);
-      const number = document.createElement("span");
+      const number = document.createElement(isPartial ? "span" : "button");
       number.className = "line-number";
       number.textContent = isPartial ? "…" : String(entry.id);
+      if (!isPartial) {
+        number.title = `查看第 ${entry.id} 帧全文`;
+        number.setAttribute("aria-label", number.title);
+        number.onclick = () => openFrame(entry);
+      }
       const time = document.createElement("span");
       time.className = "log-time";
       time.textContent = timeLabel(entry.receivedAt);
@@ -535,14 +527,25 @@ class VirtualLogView {
       tag.append(highlighted(entry.tag ?? "—", this.query));
       const body = document.createElement("span");
       body.className = "log-body";
-      body.append(highlighted(`${entry.deviceTime ? `(${entry.deviceTime}) ` : ""}${entry.message}`, this.query));
-      if (entry.segmented || isPartial) {
+      const preview = entry.message.trimEnd();
+      const needsDetail = preview.length > 180 || /[\r\n]/.test(preview);
+      if (needsDetail && !isPartial) {
+        const full = document.createElement("button");
+        full.className = "read-frame";
+        full.textContent = "全文";
+        full.title = "查看换行、缩进和完整内容";
+        full.onclick = () => openFrame(entry);
+        body.append(full);
+      }
+      const excerpt = preview.slice(0, 180).replace(/[\r\n]+[ \t]*/g, " ↵ ");
+      body.append(highlighted(`${entry.deviceTime ? `(${entry.deviceTime}) ` : ""}${excerpt}${preview.length > 180 ? "…" : ""}`, this.query));
+      if (entry.omittedBytes || isPartial) {
         const note = document.createElement("span");
         note.className = "inline-note";
-        note.textContent = entry.segmented ? "长行分段" : "接收中";
+        note.textContent = isPartial ? "接收中" : "超限截断";
         body.append(note);
       }
-      row.title = "双击复制此行";
+      row.title = "点帧号查看全文，双击复制";
       row.ondblclick = () => this.copy(exportLogs([entry], this.timestamp));
       row.append(number, time, level, tag, body);
       fragment.append(row);
@@ -578,7 +581,7 @@ $("app").innerHTML = `<div class="workspace">
         <label class="setting">空闲分帧超时<div class="unit-input"><input id="idle-timeout" type="number" min="1" max="5000" step="1" required aria-label="空闲分帧超时" aria-describedby="framing-hint"/><span>ms</span></div></label>
       </div>
       <datalist id="baud-rates">${[9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 2e6].map((v) => `<option value="${v}"></option>`).join("")}</datalist>
-      <p id="framing-hint" class="hint">遇换行立即分帧，否则等待空闲超时。</p>
+      <p id="framing-hint" class="hint">仅空闲超时分帧。帧内保留回车和换行。</p>
       <details id="advanced"><summary>高级串口参数 ${icon("chevron")}</summary><div class="settings-grid advanced-grid">
         <label class="setting">数据位<select id="data-bits"><option>8</option><option>7</option></select></label>
         <label class="setting">停止位<select id="stop-bits"><option>1</option><option>2</option></select></label>
@@ -597,7 +600,7 @@ $("app").innerHTML = `<div class="workspace">
     <details class="config-group" id="filter-settings">
       <summary><span class="group-title">搜索与筛选</span><span id="filter-active" class="subtle-badge" hidden>筛选中</span>${icon("chevron")}</summary>
       <div class="search-bar">${icon("search")}<input id="search" type="search" placeholder="搜索内容、TAG、设备时间" aria-label="搜索日志"/><kbd>⌘K</kbd></div>
-      <div class="filter-caption"><span id="match-summary" class="mono">0 条日志</span><button id="all-levels" class="text-button">全选等级</button></div>
+      <div class="filter-caption"><span id="match-summary" class="mono">0 帧日志</span><button id="all-levels" class="text-button">全选等级</button></div>
       <div class="level-list">${LEVELS.map((level) => `<label class="level-filter"><input type="checkbox" data-level="${level}" checked/><span class="level-symbol level-${level}">${level === "U" ? "·" : level}</span><span>${labels[level]}</span><span class="level-count mono" id="count-${level}">0</span></label>`).join("")}</div>
       <div class="filter-caption"><span>标签 TAG</span><button id="reset-tags" class="text-button">重置标签</button></div>
       <div id="tag-list" class="tag-list"><p class="hint">接收日志后自动识别标签</p></div>
@@ -606,7 +609,7 @@ $("app").innerHTML = `<div class="workspace">
     </details>
     <details class="config-group" id="export-settings">
       <summary><span class="group-title">复制与导出</span>${icon("chevron")}</summary>
-      <p class="hint">双击日志行可复制单行。</p>
+      <p class="hint">双击日志行可复制整帧。</p>
       <button id="copy" class="button secondary full-width" aria-label="复制筛选结果">${icon("copy")} 复制筛选结果</button>
       <div class="export-menu"><button id="export-toggle" class="button secondary full-width" aria-expanded="false">${icon("download")} 导出日志 ${icon("chevron")}</button><div id="export-options" class="dropdown" hidden><button id="export-all">全部缓存日志</button><button id="export-filtered">当前筛选结果</button><p>仅导出当前缓存，已淘汰日志不可恢复</p></div></div>
     </details>
@@ -619,13 +622,20 @@ $("app").innerHTML = `<div class="workspace">
   </div>
   <footer class="sidebar-footer">
     <div id="toast" role="status" hidden></div>
-    <div class="capture-line"><span><span id="capture-dot" class="tiny-dot"></span><span id="capture-status">等待连接</span></span><span id="footer-state" class="sr-only">工作台就绪</span><span id="live-dot" class="tiny-dot" hidden></span><span id="buffer-usage">0 / 50,000 行</span></div>
+    <div class="capture-line"><span><span id="capture-dot" class="tiny-dot"></span><span id="capture-status">等待连接</span></span><span id="footer-state" class="sr-only">工作台就绪</span><span id="live-dot" class="tiny-dot" hidden></span><span id="buffer-usage">0 / 50,000 帧</span></div>
     <div class="metrics"><span>接收 <strong id="received-bytes">0 B</strong></span><span>缓存 <strong id="cached-lines">0</strong></span><span>匹配 <strong id="matched-lines">0</strong></span><span>淘汰 <strong id="dropped-lines">0</strong></span></div>
   </footer>
 </aside>
-<main class="main-panel" aria-label="日志显示区"><div id="log-viewport" class="log-viewport" tabindex="0" aria-label="日志列表"></div></main>
+<main class="main-panel" aria-label="日志显示区">
+  <header class="reader-bar"><strong>接收日志</strong><span class="reader-hint">点击帧号查看全文</span><button id="reader-follow" class="button secondary">暂停滚动</button></header>
+  <div id="log-viewport" class="log-viewport" tabindex="0" aria-label="日志列表"></div></main>
 </div>
-<dialog id="help-dialog"><div class="dialog-heading"><h2>开始使用 ESP Log</h2><button id="close-help" class="icon-button" aria-label="关闭说明">${icon("close")}</button></div><ol><li>使用数据线将 ESP32 连接到电脑。</li><li>在桌面 Chrome / Edge 打开本页，设置与固件一致的波特率。</li><li>点击“选择串口并连接”，在浏览器弹窗中授权设备。</li><li>左侧设置显示、筛选、导出和发送命令；右侧全屏高显示日志。</li></ol><p>日志字号支持 10–24 px，调整时行高同步变化并记住设置。双击一条日志可复制该行；批量复制和导出位于左侧。</p><p>串口被占用时，请先关闭其他串口工具。暂停只停止自动滚动，接收继续。缓存超过 50,000 行或 16 MiB 文本时淘汰最旧日志。</p><p>遇换行立即分帧，无换行时等待空闲超时（默认 20 ms）。演示与真实连接互斥，切换会清空日志。工具不主动复位设备，文本命令需固件支持。</p><div class="dialog-foot">所有日志留在本机 · 无账号 · 无后端</div></dialog>
+<dialog id="frame-dialog" aria-labelledby="frame-title">
+  <div class="dialog-heading"><h2 id="frame-title">帧详情</h2><button id="frame-close" class="icon-button" aria-label="关闭帧详情">${icon("close")}</button></div>
+  <div class="frame-actions"><button id="frame-format" class="button secondary" aria-pressed="false">格式化 JSON</button><button id="frame-copy" class="button secondary">复制原文</button><span id="frame-overflow"></span></div>
+  <pre id="frame-text" tabindex="0" aria-label="帧内容"></pre>
+</dialog>
+<dialog id="help-dialog"><div class="dialog-heading"><h2>开始使用 ESP Log</h2><button id="close-help" class="icon-button" aria-label="关闭说明">${icon("close")}</button></div><ol><li>使用数据线将 ESP32 连接到电脑。</li><li>在桌面 Chrome / Edge 打开本页，设置与固件一致的波特率。</li><li>点击“选择串口并连接”，在浏览器弹窗中授权设备。</li><li>左侧设置显示、筛选、导出和发送命令；右侧全屏高显示日志。</li></ol><p>日志字号支持 10–24 px，调整时行高同步变化并记住设置。点击帧号可看整帧原文及换行，双击日志可复制该帧；批量复制和导出位于左侧。</p><p>串口被占用时，请先关闭其他串口工具。暂停只停止自动滚动，接收继续。缓存超过 50,000 帧或 16 MiB 文本时淘汰最旧日志。</p><p>相邻数据在空闲超时内（默认 20 ms）合为一帧，回车和换行保留在帧内。断开时结算尾帧。单帧最多保留 2 MiB，超限会标明省略字节数。演示与真实连接互斥，切换会清空日志。工具不主动复位设备，文本命令需固件支持。</p><div class="dialog-foot">所有日志留在本机 · 无账号 · 无后端</div></dialog>
 `;
 const configGroups = [...document.querySelectorAll(".config-group")];
 for (const group of configGroups) {
@@ -638,24 +648,79 @@ for (const group of configGroups) {
 const buffer = new LogBuffer();
 let nextId = 1, receivedBytes = 0, dirty = true, filterDirty = true;
 let filtered = [], demoTimer;
-let demoSequence = 0, demoStarted = 0, demoRate = 4, isDemo = false, sending = false;
+let demoSequence = 0, demoStarted = 0, isDemo = false, sending = false;
 let selectedLevels = new Set(LEVELS), selectedTags = /* @__PURE__ */ new Set(), query = "";
 let lastTagSignature = "", pausedAtId = 0;
 const history = [];
 let historyIndex = 0, historyDraft = "";
-const decoder = new LineDecoder((line, segmented) => {
-  buffer.push(parseLog(line, nextId++, Date.now(), "rx", segmented));
+const decoder = new IdleFrameDecoder((text, omittedBytes) => {
+  buffer.push(parseLog(text, nextId++, Date.now(), "rx", omittedBytes));
   dirty = true;
-}, 64 * 1024, preferences.idleTimeoutMs);
+}, preferences.idleTimeoutMs);
 const view = new VirtualLogView($("log-viewport"), (following) => {
   $("pause").innerHTML = `${icon(following ? "pause" : "play")} ${following ? "暂停滚动" : "恢复滚动"}`;
   $("pause").title = following ? "暂停滚动" : "恢复滚动";
   $("pause").setAttribute("aria-label", $("pause").title);
   $("pause").classList.toggle("active", !following);
   $("bottom").hidden = following;
-  if (!following) pausedAtId = nextId;
+  $("reader-follow").textContent = following ? "暂停滚动" : "回到最新";
+  if (!following) {
+    pausedAtId = nextId;
+    $("new-lines").textContent = "";
+  }
 }, (text) => {
   void copyText(text);
+});
+// Only add layout whitespace. Parsing and re-serializing would change large integers and duplicate keys.
+function formattedJson(message) {
+  const start = message.search(/[\[{]/);
+  if (start < 0) return null;
+  const json = message.slice(start).trimEnd();
+  try { JSON.parse(json); } catch { return null; }
+  const tokens = json.match(/"(?:\\[\s\S]|[^"\\])*"|[{}\[\],:]|[^\s{}\[\],:"]+/g);
+  const result = [];
+  let depth = 0, previous = "";
+  for (const token of tokens) {
+    const closing = token === "}" || token === "]";
+    const afterOpen = previous === "{" || previous === "[";
+    if (closing) depth--;
+    if ((closing && !afterOpen) || (!closing && afterOpen) || previous === ",") {
+      result.push("\n", "  ".repeat(Math.min(depth, 20)));
+    }
+    result.push(token === ":" ? ": " : token);
+    if (token === "{" || token === "[") depth++;
+    previous = token;
+  }
+  return result.join("");
+}
+let frameSource = "", frameFormatted = null;
+function openFrame(entry) {
+  view.setFollowing(false);
+  frameSource = entry.raw;
+  frameFormatted = entry.omittedBytes ? null : formattedJson(entry.message);
+  $("frame-title").textContent = `第 ${entry.id} 帧 · ${timeLabel(entry.receivedAt)}${entry.tag ? " · " + entry.tag : ""}`;
+  $("frame-overflow").textContent = entry.omittedBytes ? `超出单帧上限，省略 ${entry.omittedBytes} 字节` : "";
+  $("frame-format").hidden = frameFormatted === null;
+  $("frame-format").textContent = "格式化 JSON";
+  $("frame-format").setAttribute("aria-pressed", "false");
+  $("frame-text").textContent = frameSource;
+  $("frame-dialog").style.setProperty("--frame-font-size", preferences.fontSize + "px");
+  $("frame-dialog").showModal();
+  $("frame-text").scrollTop = 0;
+}
+$("frame-format").onclick = () => {
+  const showJson = $("frame-format").getAttribute("aria-pressed") === "false";
+  $("frame-text").textContent = showJson ? frameFormatted : frameSource;
+  $("frame-format").textContent = showJson ? "查看原文" : "格式化 JSON";
+  $("frame-format").setAttribute("aria-pressed", String(showJson));
+  $("frame-text").scrollTop = 0;
+};
+$("frame-copy").onclick = () => copyText(frameSource);
+$("frame-close").onclick = () => $("frame-dialog").close();
+$("frame-dialog").addEventListener("close", () => {
+  frameSource = "";
+  frameFormatted = null;
+  $("frame-text").textContent = "";
 });
 const fontSizeInput = $("font-size");
 function updateFontSize(size) {
@@ -768,7 +833,7 @@ function updateConnection() {
   $("connection-status").innerHTML = `<span class="tiny-dot"></span> ${isDemo ? "演示模式" : connected ? "已连接" : busy ? "连接处理中" : "未连接"}`;
   if (isDemo) $("device-name").textContent = "ESP32-S3 · 模拟设备";
   else if (!connected) $("device-name").textContent = "尚未连接设备";
-  $("device-description").textContent = isDemo ? `模拟 ESP-IDF 数据流 · ${demoRate.toLocaleString()} 行/秒 · 不连接真实设备` : connected ? `${preferences.serial.baudRate} bps · UTF-8 · 日志仅保存在当前页面` : "通过 USB 连接 ESP32，然后选择串口";
+  $("device-description").textContent = isDemo ? `模拟 ESP-IDF 数据流 · 包含长文本和多行 JSON` : connected ? `${preferences.serial.baudRate} bps · UTF-8 · 日志仅保存在当前页面` : "通过 USB 连接 ESP32，然后选择串口";
   for (const id of ["baud", "data-bits", "stop-bits", "parity", "flow"]) $(id).disabled = serial.state !== "idle" || isDemo;
   $("demo").disabled = busy;
   $("demo").innerHTML = `${icon(isDemo ? "close" : "play")} ${isDemo ? "退出演示" : "体验演示"}`;
@@ -820,30 +885,28 @@ $("retry").onclick = () => {
 $("dismiss-notice").onclick = () => {
   $("notice").hidden = true;
 };
+const demoPayload = {
+  device: "esp32-s3-07", seq: 1842,
+  sensors: [{ name: "temperature", value: 24.6 }, { name: "humidity", value: 58.2 }],
+  diagnostic: "采样完成，等待上传。\r\n下一步：核对设备时间。"
+};
 const demoMessages = [
-  ["I", "app_main", "应用已启动，开始采集传感器数据"],
-  ["I", "wifi", "connected to AP, channel 6, RSSI: -42 dBm"],
-  ["D", "sensor", "temperature=24.6°C  humidity=58.2%  pressure=1013 hPa"],
-  ["I", "mqtt", "消息已发布 → devices/esp32/telemetry"],
-  ["I", "heap", "Free heap: 238,416 bytes · minimum: 224,080 bytes"],
-  ["D", "gpio", "GPIO[2] output: HIGH"],
-  ["W", "wifi", "信号波动，准备重试连接 (attempt 1/3)"],
-  ["I", "sensor", "采样完成 · 12 samples · elapsed=24ms"],
-  ["V", "i2c", "read addr=0x76 register=0xF7 bytes=8"],
+  ["I", "telemetry", JSON.stringify(demoPayload, null, 2).replace(/\n/g, "\r\n")],
+  ["W", "wifi", "无线链路诊断：" + "信号有波动，设备保留本次采样，等待接入点应答后重试。".repeat(10)],
+  ["D", "uart", "RX HEX: " + "7e0200109fa301bc".repeat(36)],
+  ["I", "mqtt", JSON.stringify(demoPayload)],
+  ["I", "sensor", "校准结果\r\n  温度偏差  +0.12 °C\r\n  湿度偏差  -0.31 %\r\n校准完成"],
   ["E", "mqtt", "Publish timeout (5000ms), scheduling retry"],
-  ["I", "mqtt", "连接已恢复，继续发送缓存数据"],
   ["I", "app_main", "Heartbeat · device is healthy"]
 ];
 function demoTick() {
-  const lines = [];
-  for (let i = 0; i < Math.max(1, demoRate / 10); i++) {
-    const [level, tag, message] = demoMessages[demoSequence++ % demoMessages.length];
-    lines.push(`${level} (${Math.floor(performance.now() - demoStarted)}) ${tag}: ${message}`);
-  }
-  receive(new TextEncoder().encode(lines.join("\r\n") + "\r\n"));
+  const [level, tag, message] = demoMessages[demoSequence++ % demoMessages.length];
+  const bytes = new TextEncoder().encode(`${level} (${Math.floor(performance.now() - demoStarted)}) ${tag}: ${message}\r\n`);
+  receive(bytes);
+  demoTimer = setTimeout(demoTick, Math.max(250, preferences.idleTimeoutMs + 30));
 }
 function stopDemo() {
-  clearInterval(demoTimer);
+  clearTimeout(demoTimer);
   demoTimer = void 0;
   isDemo = false;
   decoder.flush();
@@ -863,11 +926,8 @@ async function toggleDemo() {
   isDemo = true;
   demoSequence = 0;
   demoStarted = performance.now();
-  demoRate = 4;
   appendSystem("── 演示模式 · 以下为模拟日志，不来自真实设备 ──");
-  receive(new TextEncoder().encode("ESP-ROM:esp32s3-20210327\r\nI (24) boot: ESP-IDF v5.4 · 2nd stage bootloader\r\nI (42) cpu_start: Multicore app\r\n"));
-  for (let i = 0; i < 12; i++) demoTick();
-  demoTimer = setInterval(demoTick, 250);
+  demoTick();
   view.setFollowing(true);
   updateConnection();
 }
@@ -906,7 +966,7 @@ $("timestamps").onchange = () => {
   savePreferences(preferences);
   dirty = true;
 };
-$("pause").onclick = () => view.setFollowing(!view.following);
+$("reader-follow").onclick = $("pause").onclick = () => view.setFollowing(!view.following);
 $("bottom").onclick = () => view.setFollowing(true);
 $("clear").onclick = () => {
   clearLogs();
@@ -995,6 +1055,7 @@ $("help-button").onclick = () => $("help-dialog").showModal();
 $("close-help").onclick = () => $("help-dialog").close();
 document.addEventListener("keydown", (event) => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+    if (document.querySelector("dialog[open]")) return;
     event.preventDefault();
     $("filter-settings").open = true;
     $("search").focus();
@@ -1044,17 +1105,17 @@ function refresh() {
   if (!dirty && !filterDirty) return;
   const filter = { levels: selectedLevels, tags: selectedTags, query };
   filtered = buffer.all().filter((entry) => matches(entry, filter));
-  const partial = decoder.partial ? parseLog(decoder.partial, nextId) : void 0;
+  const partial = decoder.pending ? parseLog(decoder.pending, nextId) : void 0;
   view.update(filtered, partial && matches(partial, filter) ? partial : void 0, query, preferences.timestamps);
   $("empty-state").hidden = buffer.size > 0 || !!partial || isDemo || serial.state === "connected";
   $("no-results").hidden = !(buffer.size > 0 && !filtered.length && !(partial && matches(partial, filter)));
   $("filter-active").hidden = !query && selectedTags.size === 0 && selectedLevels.size === LEVELS.length;
-  $("match-summary").textContent = `${filtered.length.toLocaleString()} 条日志`;
+  $("match-summary").textContent = `${filtered.length.toLocaleString()} 帧日志`;
   $("received-bytes").textContent = formatBytes(receivedBytes);
   $("cached-lines").textContent = buffer.size.toLocaleString();
   $("matched-lines").textContent = filtered.length.toLocaleString();
   $("dropped-lines").textContent = buffer.dropped.toLocaleString();
-  $("buffer-usage").textContent = `${buffer.size.toLocaleString()} / 50,000 行`;
+  $("buffer-usage").textContent = `${buffer.size.toLocaleString()} / 50,000 帧`;
   $("new-lines").textContent = nextId > pausedAtId ? `+${(nextId - pausedAtId).toLocaleString()}` : "";
   for (const level of LEVELS) $(`count-${level}`).textContent = (buffer.counts.get(level) ?? 0).toLocaleString();
   updateTags();
